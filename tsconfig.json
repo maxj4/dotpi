@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": true,
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node"
+    ]
+  },
+  "files": [
+    "extensions/trim-tool-descriptions.ts",
+    "extensions/protected-paths.ts",
+    "extensions/verify-gate.ts",
+    "extensions/safety-stats.ts",
+    "extensions/dangerous-command-guard/index.ts",
+    "extensions/git-safety.ts",
+    "extensions/handoff.ts",
+    "extensions/bash-watchdog.ts",
+    "extensions/path-instructions.ts",
+    "extensions/bookmark.ts",
+    "extensions/questionnaire.ts",
+    "extensions/plan-mode/index.ts",
+    "extensions/_shared/agent-dir.ts",
+    "tests/protected-paths.test.ts",
+    "tests/verify-gate.test.ts",
+    "tests/handoff.test.ts"
+  ]
+}

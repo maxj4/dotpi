@@ -1,0 +1,13 @@
+{
+  "memoryMode": "policy-only",
+  "memoryPolicyStyle": "compact",
+  "lazyInitialization": true,
+  "llmModelOverride": "anthropic/claude-haiku-5-5",
+  "llmFallbackModels": [
+    "anthropic/claude-sonnet-5-5"
+  ],
+  "reviewRecentMessages": 20,
+  "nudgeInterval": 30,
+  "nudgeToolCalls": 40,
+  "standingInstructionsEnabled": true
+}

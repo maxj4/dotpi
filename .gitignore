@@ -1,0 +1,18 @@
+# secrets / auth
+/auth.json
+/models-store.json
+/trust.json
+/verify-gate.json
+/mcp.json
+/settings.json
+/APPEND_SYSTEM.md
+.env
+.env.*
+!.env.example
+# node / build
+node_modules/
+*.tsbuildinfo
+# pi-subagents state (personal workspace paths)
+extensions/subagent/
+# local planning notes (not published)
+docs/plans/

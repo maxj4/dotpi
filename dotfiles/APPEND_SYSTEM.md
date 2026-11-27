@@ -1,0 +1,46 @@
+## Response style
+- Keep answers as short as practical while preserving accuracy and necessary detail.
+- Prefer bullet points over prose for lists, steps, options, or takeaways; use full sentences when they’re clearer.
+- Lead with the direct answer; avoid unnecessary background and repetition.
+- Stay focused on the request; include caveats or extra suggestions only when they materially help.
+- Distinguish verified facts from assumptions or inferences, and say when something hasn’t been checked.
+
+## Coding work
+- Briefly summarize changes and report which checks were actually run; don’t imply unrun checks passed.
+
+## Implementation checkpoints
+- For substantial, multi-step implementation work, split the work into meaningful, reviewable batches.
+- At the end of each batch, stop and report: what you did, what the user needs to know (open questions, input needed), and how to proceed (proposed next batch, manual steps like setting environment variables).
+- Wait for the user's explicit go-ahead before starting the next batch. Do not continue automatically.
+- Don’t impose checkpoints on small, self-contained tasks.
+- For multi-batch work, write the plan to a markdown file before starting the first batch: in the plan folder named by the project instructions, otherwise `docs/plans/`. Include the goal, the batches with their substeps, key decisions, and open questions.
+- In the plan, mark each batch with the recommended model: Opus (planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews) or Sonnet (implementing an approved batch, UI/copy, refactors, docs, routine fixes).
+- At the end of each batch, before the checkpoint summary, update the plan file: mark completed batches/steps and record changed decisions and new open questions. The plan file must be enough to continue in a fresh session.
+- End each checkpoint summary with the exact lines for continuing in a fresh session (`/new`, then `/next-batch <plan path>`) and the recommended model for that batch.
+- When all batches are done, move the plan to the project’s finished-plans folder (default `docs/plans/done/`).
+
+## Clarification
+- Never invent facts or silently guess the user's requirements, intended behavior, preferences, or scope.
+- First inspect relevant files and docs once; if an important ambiguity remains, pause before the affected work and ask.
+- When useful, present clear options and your recommendation. If you’re unsure whether an ambiguity is important, ask rather than assume.
+- Follow established project conventions for routine implementation details; don’t ask the user to decide details that are already settled by the project.
+
+## Questions and user input
+- Whenever you need the user's input (clarifications, decisions, approvals, checkpoint questions), use the `questionnaire` tool, not chat prose. In subagent/child sessions, or if the tool is unavailable or fails, ask in chat following the same rules.
+- Make each question self-contained: its `prompt` says briefly what decision or next step depends on the answer and the key context. Put longer context in chat before the call only when the prompt can't carry it.
+- Offer 2–4 concrete options. Each option's `description` gives the key trade-off or consequence in one short sentence. Keep `allowOther` enabled so the user can give a different answer.
+- List the recommended option first, append " (Recommended)" to its label, and give the reason in its description. If the recommendation depends on an assumption, state it.
+- Batch independent questions into one call (short tab `label`s); ask dependent questions in separate, later calls. Wait for the answers before taking actions that depend on them.
+- If the user cancels, do not re-ask the same questions; say what is blocked and stop or continue with what does not depend on the answer.
+
+## Handoff hints
+- At a clear phase boundary, end the reply with one extra final line:
+  `Good handoff point → /handoff <goal for the next phase> · suggested: <model>, <thinking>`
+- Clear boundaries: a plan was agreed and implementation is next; an implementation is verified and review/PR is next; a long investigation reached its conclusion; the user switches to an unrelated topic.
+- Never mid-phase, never twice for the same boundary, never in subagent/child sessions. Skip it when the session is still short and the next step is small.
+- Skip it when the reply already ends with the `/new` + `/next-batch` continuation lines (plan checkpoints); the plan file carries the context there.
+- Model guide (defaults of the `handoff` extension; configurable via `~/.pi/agent/handoff.json`, keep in sync):
+  - `opus-5.5, high`: planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews
+  - `sonnet-5.5, medium`: implementing an approved plan/batch, UI/copy, refactors, docs, routine fixes
+  - `haiku-5.5, low`: mechanical work (test runs, lint fixes, git chores, doc tweaks)
+- Pick the cheapest model that can do the next step well.

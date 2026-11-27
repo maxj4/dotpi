@@ -1,0 +1,65 @@
+{
+  "name": "@maxj4/dotpi",
+  "version": "0.1.0",
+  "description": "Personal pi setup: safety guards, verify gate, handoff, review skills, prompt and theme.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxj4/dotpi.git"
+  },
+  "homepage": "https://github.com/maxj4/dotpi#readme",
+  "bugs": {
+    "url": "https://github.com/maxj4/dotpi/issues"
+  },
+  "keywords": [
+    "pi-package"
+  ],
+  "type": "module",
+  "private": true,
+  "files": [
+    "extensions",
+    "skills",
+    "prompts",
+    "themes",
+    "README.md",
+    "docs/extensions.md",
+    "docs/configuration.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions"
+    ],
+    "skills": [
+      "./skills"
+    ],
+    "prompts": [
+      "./prompts"
+    ],
+    "themes": [
+      "./themes"
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --experimental-strip-types tests/protected-paths.test.ts && node --experimental-strip-types tests/verify-gate.test.ts && node --experimental-strip-types tests/handoff.test.ts && node extensions/dangerous-command-guard/test.mjs"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

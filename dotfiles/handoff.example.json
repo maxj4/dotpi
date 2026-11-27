@@ -1,0 +1,11 @@
+{
+  "provider": "anthropic",
+  "handoffModel": "claude-haiku-5-5",
+  "hintTokens": 100000,
+  "warnTokens": 200000,
+  "models": [
+    { "alias": "opus-5.5", "id": "claude-opus-5-5", "thinking": "high", "use": "planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews" },
+    { "alias": "sonnet-5.5", "id": "claude-sonnet-5-5", "thinking": "medium", "use": "implementing an approved plan/batch, UI/copy, refactors, docs, routine fixes" },
+    { "alias": "haiku-5.5", "id": "claude-haiku-5-5", "thinking": "low", "use": "mechanical work: test runs, lint fixes, git chores, doc tweaks" }
+  ]
+}

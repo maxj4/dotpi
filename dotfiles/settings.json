@@ -1,0 +1,57 @@
+{
+  "defaultProvider": "anthropic",
+  "defaultModel": "claude-sonnet-5-5",
+  "defaultThinkingLevel": "medium",
+  "modelThinkingLevels": {
+    "anthropic/claude-opus-5-5": "medium",
+    "anthropic/claude-sonnet-5-5": "medium",
+    "anthropic/claude-haiku-5-5": "low"
+  },
+  "enabledModels": [
+    "anthropic/claude-opus-5-5",
+    "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-haiku-5-5"
+  ],
+  "theme": "catppuccin-mocha",
+  "hideThinkingBlock": true,
+  "packages": [
+    "npm:pi-web-access",
+    "npm:pi-subagents",
+    "npm:pi-hermes-memory"
+  ],
+  "compaction": {
+    "enabled": true,
+    "keepRecentTokens": 25000,
+    "reserveTokens": 16384,
+    "modelOverrides": {
+      "anthropic/claude-opus-5-5": {
+        "reserveTokens": 800000
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "reserveTokens": 800000
+      },
+      "anthropic/claude-haiku-5-5": {
+        "reserveTokens": 900000
+      }
+    }
+  },
+  "subagents": {
+    "agentOverrides": {
+      "scout": {
+        "model": "anthropic/claude-haiku-5-5",
+        "thinking": "low"
+      },
+      "reviewer": {
+        "model": "anthropic/claude-sonnet-5-5",
+        "thinking": "high"
+      }
+    }
+  },
+  "enableInstallTelemetry": false,
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  }
+}

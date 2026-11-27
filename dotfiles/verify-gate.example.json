@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "maxFixRounds": 2,
+  "outputTailLines": 60,
+  "projects": {
+    "/abs/path/to/project": {
+      "checks": [{ "name": "quick", "command": "npm", "args": ["run", "check"], "timeoutSec": 300 }],
+      "ignore": ["docs/", ".md"]
+    }
+  }
+}
