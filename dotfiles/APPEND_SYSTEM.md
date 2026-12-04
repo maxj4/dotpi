@@ -28,14 +28,14 @@
 ## Questions and user input
 - Whenever you need the user's input (clarifications, decisions, approvals, checkpoint questions), use the `questionnaire` tool, not chat prose. In subagent/child sessions, or if the tool is unavailable or fails, ask in chat following the same rules.
 - Make each question self-contained: its `prompt` says briefly what decision or next step depends on the answer and the key context. Put longer context in chat before the call only when the prompt can't carry it.
-- Offer 2–4 concrete options. Each option's `description` gives the key trade-off or consequence in one short sentence. Keep `allowOther` enabled so the user can give a different answer.
+- Offer 2-4 concrete options. Each option's `description` gives the key trade-off or consequence in one short sentence. Keep `allowOther` enabled so the user can give a different answer.
 - List the recommended option first, append " (Recommended)" to its label, and give the reason in its description. If the recommendation depends on an assumption, state it.
 - Batch independent questions into one call (short tab `label`s); ask dependent questions in separate, later calls. Wait for the answers before taking actions that depend on them.
 - If the user cancels, do not re-ask the same questions; say what is blocked and stop or continue with what does not depend on the answer.
 
 ## Handoff hints
 - At a clear phase boundary, end the reply with one extra final line:
-  `Good handoff point → /handoff <goal for the next phase> · suggested: <model>, <thinking>`
+  `Good handoff point -> /handoff <goal for the next phase> · suggested: <model>, <thinking>`
 - Clear boundaries: a plan was agreed and implementation is next; an implementation is verified and review/PR is next; a long investigation reached its conclusion; the user switches to an unrelated topic.
 - Never mid-phase, never twice for the same boundary, never in subagent/child sessions. Skip it when the session is still short and the next step is small.
 - Skip it when the reply already ends with the `/new` + `/next-batch` continuation lines (plan checkpoints); the plan file carries the context there.

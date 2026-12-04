@@ -5,7 +5,7 @@
 First public release.
 
 - Extensions: `dangerous-command-guard`, `git-safety`, `protected-paths`
-  (with `env_keys` tool), `bash-watchdog`, `safety-stats`, `verify-gate`,
+  (with `env_keys` tool), `bash-watchdog`, `verify-gate`,
   `handoff` (configurable model guide via `~/.pi/agent/handoff.json`),
   `path-instructions`, `trim-tool-descriptions`, and adapted copies of pi's
   `plan-mode`, `questionnaire` and `bookmark` examples.

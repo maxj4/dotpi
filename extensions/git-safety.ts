@@ -12,7 +12,7 @@
  * `git reset --hard` and `git clean -f` are gated by dangerous-command-guard (rule git-discard),
  * not here, to avoid a second confirmation dialog (removed 2026-11-25).
  *
- * Detection is structural (dangerous-command-guard/git-safety-analysis.ts): `git -C dir …`, chains, `bash -c`, `eval` and `$(…)` are seen; quoted text such
+ * Detection is structural (dangerous-command-guard/git-safety-analysis.ts): `git -C dir ...`, chains, `bash -c`, `eval` and `$(...)` are seen; quoted text such
  * as `rg 'git commit'` is not. Tests: dangerous-command-guard/test.mjs (GIT_* cases).
  */
 
@@ -58,21 +58,14 @@ export function pushesToMain(finding: GitSafetyFinding, cwd: string, branchOf = 
 }
 
 export default function (pi: ExtensionAPI) {
-  const safetyStats = ((globalThis as any).__piSafetyStats ??= {});
-  safetyStats.gitMatches ??= 0;
-  safetyStats.gitBlocked ??= 0;
-  safetyStats.gitApproved ??= 0;
-
   pi.on("tool_call", async (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
 
     const command = (event.input.command as string) ?? "";
     const findings = inspectGitSafetyAll(command);
     if (findings.length === 0) return undefined;
-    safetyStats.gitMatches += 1;
 
     if (findings.some((f) => f.kind === "push" && pushesToMain(f, ctx.cwd))) {
-      safetyStats.gitBlocked += 1;
       return {
         block: true,
         reason: "🚀 Git push blocked: pushing to main/master is never allowed. Push a feature branch and open a PR instead.",
@@ -80,10 +73,9 @@ export default function (pi: ExtensionAPI) {
     }
 
     const first = findings[0];
-    const summary = [...new Set(findings.map((f) => `${iconFor(f)} ${f.label} — ${f.detail}`))].join("\n  ");
+    const summary = [...new Set(findings.map((f) => `${iconFor(f)} ${f.label} - ${f.detail}`))].join("\n  ");
 
     if (!ctx.hasUI) {
-      safetyStats.gitBlocked += 1;
       return {
         block: true,
         reason: `${first.label} blocked: user confirmation is required (${first.detail}); no UI available.`,
@@ -91,16 +83,14 @@ export default function (pi: ExtensionAPI) {
     }
 
     const choice = await ctx.ui.select(
-      `${iconFor(first)} ${first.label} requested — confirmation required:\n\n  ${summary}\n\nCommand:\n  ${command}\n\nProceed?`,
+      `${iconFor(first)} ${first.label} requested - confirmation required:\n\n  ${summary}\n\nCommand:\n  ${command}\n\nProceed?`,
       [ALLOW, BLOCK],
     );
 
     if (choice !== ALLOW) {
-      safetyStats.gitBlocked += 1;
       return { block: true, reason: `${first.label} cancelled by user.` };
     }
 
-    safetyStats.gitApproved += 1;
     return undefined;
   });
 }

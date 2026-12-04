@@ -4,7 +4,7 @@
  *
  * Run:  npm test (from the repo root; needs `npm install` for the local esbuild)
  *
- * MUST_INTERVENE cases are the safety contract — they encode every attack
+ * MUST_INTERVENE cases are the safety contract - they encode every attack
  * shape the structural matcher could plausibly have opened up (quoting, `sh -c`,
  * eval, command substitution, heredocs, wrappers). MUST_ALLOW cases are the
  * false positives that motivated the rewrite; they are equally load-bearing,
@@ -445,7 +445,7 @@ if (
   !history.includes("Delete 10") ||
   /\sGit 1\n/.test(history) ||
   history.indexOf("Git 11") > history.indexOf("Delete 10") ||
-  !history.includes("…")
+  !history.includes("...")
 ) {
   report("safety-history must show newest ten mixed audit records with truncation", "/safety-history", history);
 }

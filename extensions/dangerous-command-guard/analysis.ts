@@ -44,12 +44,12 @@ export interface AnalyzeOptions {
 export const RULE_LABELS = {
   sudo: { label: "Privilege escalation (sudo / su / doas / pkexec)", tier: "prompt" },
   disk: { label: "Low-level disk tool (mkfs / fdisk / parted / shred / wipefs)", tier: "prompt" },
-  dd: { label: "Raw disk write (dd of=…)", tier: "prompt" },
+  dd: { label: "Raw disk write (dd of=...)", tier: "prompt" },
   rm: { label: "Recursive or forced delete (rm)", tier: "contained" },
   chmod: { label: "World-writable permission change (chmod 777 / a+w / o+w)", tier: "contained" },
   chown: { label: "Ownership change to root", tier: "prompt" },
   "force-push": { label: "Git force-push", tier: "prompt" },
-  "pipe-to-shell": { label: "Pipe-to-shell (curl|wget … | sh)", tier: "prompt" },
+  "pipe-to-shell": { label: "Pipe-to-shell (curl|wget ... | sh)", tier: "prompt" },
   "secret-exfil": { label: "Environment/credentials piped to a network sink", tier: "prompt" },
   "secret-read": { label: "Reading private keys or cloud credentials", tier: "prompt" },
   "secret-print": { label: "Printing environment values that may contain secrets", tier: "prompt" },
@@ -83,7 +83,7 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "busybox"]);
 
 /**
  * Reserved words that put the *next* word in command position. Without this,
- * `for …; do rm -rf ~/x; done` or `{ sudo x; }` would hide the real argv0.
+ * `for ...; do rm -rf ~/x; done` or `{ sudo x; }` would hide the real argv0.
  */
 const SHELL_KEYWORDS = new Set(["{", "}", "!", "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "esac"]);
 
@@ -225,14 +225,14 @@ export function effectiveArgv(seg: Segment): { argv: Token[]; assignments: [stri
       argv = argv.slice(1);
       continue;
     }
-    // `env [-i|-u NAME|VAR=val]... cmd` — transparent only when a command follows
+    // `env [-i|-u NAME|VAR=val]... cmd` - transparent only when a command follows
     if (head === "env" && argv.length > 1) {
       const k = skipOptions(argv, 1, ["-u", "-S"], true);
       if (k < argv.length) {
         argv = argv.slice(k);
         continue;
       }
-      break; // bare `env` / `env | grep` — leave for the exfil rule
+      break; // bare `env` / `env | grep` - leave for the exfil rule
     }
     // `timeout [opts] DURATION cmd`
     if (head === "timeout" && argv.length > 2) {
@@ -242,7 +242,7 @@ export function effectiveArgv(seg: Segment): { argv: Token[]; assignments: [stri
         continue;
       }
     }
-    // `xargs [opts] cmd` — the trailing command is what actually runs
+    // `xargs [opts] cmd` - the trailing command is what actually runs
     if (head === "xargs" && argv.length > 1) {
       const k = skipOptions(argv, 1, ["-I", "-n", "-P", "-d", "-a"]);
       if (k < argv.length) {
@@ -290,7 +290,7 @@ export function containmentRoots(opts: AnalyzeOptions): string[] {
   if (opts.containCwd) {
     add(cwd);
     // When cwd is a subdirectory of a repo, the repo itself is still "the
-    // workspace" — otherwise `cd packages/x && rm -rf ../../dist` would prompt.
+    // workspace" - otherwise `cd packages/x && rm -rf ../../dist` would prompt.
     add(repoRoot(cwd));
   }
   for (const extra of opts.extraRoots ?? []) add(resolve(extra));
@@ -647,8 +647,8 @@ const ruleFindDelete: SegmentRule = (c) => {
   );
   return [
     bad
-      ? findingFor("find-delete", "prompt", `find … -delete rooted at \`${bad}\`, outside the workspace`)
-      : findingFor("find-delete", "allow", "find … -delete confined to the workspace"),
+      ? findingFor("find-delete", "prompt", `find ... -delete rooted at \`${bad}\`, outside the workspace`)
+      : findingFor("find-delete", "allow", "find ... -delete confined to the workspace"),
   ];
 };
 
@@ -742,7 +742,7 @@ function resolveMktempAssignment(value: string, state: ContainmentState): string
 }
 
 /**
- * Record assignment-only `X=$(mktemp …)` / `X=/literal/path` commands so a
+ * Record assignment-only `X=$(mktemp ...)` / `X=/literal/path` commands so a
  * later `rm -rf "$X"` can be resolved. Dynamic expansion remains unknown and
  * is blocked for rewrite rather than guessed safe.
  */
@@ -770,7 +770,7 @@ export function analyze(command: string, opts: AnalyzeOptions, depth = 0): Findi
   const segments = lex(command);
   const state: ContainmentState = { roots: containmentRoots(opts), cwd: resolve(opts.cwd), vars: new Map() };
   const findings: Finding[] = [];
-  // `( … )` runs in a subshell: its `cd`s and assignments do not leak out.
+  // `( ... )` runs in a subshell: its `cd`s and assignments do not leak out.
   const scopes: { cwd: string | null; vars: Map<string, string | null> }[] = [];
 
   segments.forEach((seg, idx) => {

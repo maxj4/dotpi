@@ -202,7 +202,7 @@ export default function (pi: ExtensionAPI) {
         for (const check of config.projects[root]?.checks ?? []) {
           if (signal?.aborted) return results;
           const commandLine = [check.command, ...(check.args ?? [])].join(" ");
-          onProgress(`verify: ${check.name}…`);
+          onProgress(`verify: ${check.name}...`);
           const started = Date.now();
           let code = 1;
           let killed = false;

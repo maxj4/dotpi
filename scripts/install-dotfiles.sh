@@ -25,7 +25,7 @@ DST="${PI_CODING_AGENT_DIR:-${PI_AGENT_DIR:-$HOME/.pi/agent}}"
 DST="${DST/#\~/$HOME}"
 TS="$(date +%Y%m%d-%H%M%S)"
 run() { if [ "$DRY" = 1 ]; then echo "  (dry-run) $*"; else "$@"; fi; }
-# status labels: "would …" in dry-run, past tense otherwise
+# status labels: "would ..." in dry-run, past tense otherwise
 if [ "$DRY" = 1 ]; then CREATED="would create "; REPLACED="would replace"; else CREATED="created      "; REPLACED="replaced     "; fi
 [ "$DRY" = 1 ] || mkdir -p "$DST"
 

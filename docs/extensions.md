@@ -15,16 +15,16 @@ full design notes. Configuration files are described in
 
 Asks before destructive bash commands, and only then. Commands are lexed into
 real argv tokens, so `rg 'rm -rf' docs/` or a commit message containing
-"shutdown" don't trigger it, while `sh -c "…"`, `eval`, `$(…)`, backticks and
+"shutdown" don't trigger it, while `sh -c "..."`, `eval`, `$(...)`, backticks and
 heredocs fed to a shell are analyzed recursively.
 
 - Always asks: `sudo`/`su`/`doas`, disk tools (`mkfs`, `fdisk`, `shred`, `dd of=`),
   force-push (`--force-with-lease`/`--force-if-includes` to a non-protected
   branch passes the guard; `git-safety` still asks for every push),
-  `curl`/`wget` piped into a shell (`curl … | sh`; not `sh -c "$(curl …)"` or
-  `bash <(curl …)`), environment piped to the network, private keys or cloud
+  `curl`/`wget` piped into a shell (`curl ... | sh`; not `sh -c "$(curl ...)"` or
+  `bash <(curl ...)`), environment piped to the network, private keys or cloud
   credentials passed as arguments to common readers (`cat`, `less`, `head`,
-  `tail`, `cp`, `xxd`, …) or network tools (`curl`, `scp`, `nc`, …; other
+  `tail`, `cp`, `xxd`, ...) or network tools (`curl`, `scp`, `nc`, ...; other
   commands such as `grep`, `awk`, `base64` and `< file` redirects are not
   checked), printing env values (`env`, `printenv SECRET`),
   destructive SQL, shutdown/reboot, `git reset --hard` / `git clean -f`, writes
@@ -49,25 +49,17 @@ heredocs fed to a shell are analyzed recursively.
 Asks before switching branches, history rewrites (`commit --amend`, `rebase`,
 `branch -D`), commit-creating commands (`merge`, `cherry-pick`, `revert`, `am`),
 worktree discards (`restore`, `checkout -- <paths>`) and every `git push`. Pushes to
-`main`/`master` are always blocked. Plain `git commit` is not gated — leave that
-to your own instructions. Uses the guard's lexer, so `git -C dir …`, chains and
+`main`/`master` are always blocked. Plain `git commit` is not gated - leave that
+to your own instructions. Uses the guard's lexer, so `git -C dir ...`, chains and
 `bash -c` are seen. Needs `dangerous-command-guard/` on disk (imports its
 analysis), but not the guard extension itself enabled.
 
 ### protected-paths
 
-- Secret files (`.env`, `.env.local`, … but not `.env.example`, plus pi's
-  `auth.json`): `read`/`grep` are blocked, `write`/`edit` ask, bash commands that
+- Secret files (`.env`, `.env.local`, ... but not `.env.example`, pi's
+  `auth.json`, private keys in `~/.ssh`, `~/.aws/credentials`, `.netrc`): `read`/`grep` are blocked, `write`/`edit` ask, bash commands that
   mention or glob them ask, recursive searches ask when a search root actually
   contains a `.env*` file.
-- Legal pages: any path with a file or folder name starting with `privacy`,
-  `imprint`, `datenschutz`, `dsgvo`, `impressum` or `widerruf` (e.g.
-  `privacypolicy.html`, `datenschutzerklaerung.html`, `ImpressumPage.tsx`), or
-  named `agb` / `legal` as a whole word (`legal/`, `agb-v1.pdf`, `LegalPage.tsx`,
-  but not `legalize.ts` or `agbs.md`). Only folders inside the project count
-  (below the nearest `.git`, else below `$HOME`); Markdown files under `docs/`
-  are exempt as notes, `docs/impressum.html` is not. `write`/`edit` and bash writes (`sed -i`,
-  redirections, `mv`, `cp` destination, …) ask. Reading is always allowed.
 - Tool `env_keys`: lists the variable names in a `.env` file and whether each is
   set, never the values.
 - Command: `/protected-paths`.
@@ -77,11 +69,6 @@ analysis), but not the guard extension itself enabled.
 Gives every bash call without an explicit `timeout` a default one (30 s plus any
 `sleep N` / `timeout N` in the command), so a hung command can't block a session
 or subagent forever. Adds a prompt guideline so the model knows about it.
-
-### safety-stats
-
-`/safety-stats` shows how often the guard, git-safety and protected-paths
-matched, blocked or were approved in the current session.
 
 ## Workflow
 

@@ -1,8 +1,15 @@
 # dotpi
 
-My setup for the [pi coding agent](https://github.com/earendil-works/pi): safety
-guards, a verify gate, session handoff, review skills, a prompt template and a
-theme — packaged so you can install all of it or just the parts you want.
+My personal setup for the [pi coding agent](https://github.com/earendil-works/pi),
+built around two goals: low token use and safety. It's tuned for TypeScript web
+apps and Anthropic models only. It has safety guards, a verify gate, session
+handoff, review skills, a prompt template and a theme. You can install all of it
+or just the parts you want.
+
+Token savers: `handoff` (fresh, focused sessions instead of ever-growing ones),
+`trim-tool-descriptions` (shorter repeated tool descriptions),
+`path-instructions` (instructions load only when a matching file is touched) and
+`env_keys` (key names instead of `.env` contents).
 
 > **Guards are best-effort, not a sandbox.** The safety extensions parse shell
 > commands and ask before risky ones. They don't see what scripts or programs do
@@ -13,13 +20,12 @@ theme — packaged so you can install all of it or just the parts you want.
 
 | Type | Name | What it does |
 | --- | --- | --- |
-| Extension | `dangerous-command-guard` | Asks before destructive bash (`rm -rf` outside temp dirs, `sudo`, force-push, `curl \| sh`, printing secrets, …); parses commands instead of regex-matching text |
+| Extension | `dangerous-command-guard` | Asks before destructive bash (`rm -rf` outside temp dirs, `sudo`, force-push, `curl \| sh`, printing secrets, ...); parses commands instead of regex-matching text |
 | Extension | `git-safety` | Asks before branch switches, history rewrites and pushes; never pushes to `main`/`master` |
-| Extension | `protected-paths` | Keeps `.env` contents out of the conversation (`env_keys` tool lists names only); asks before changing legal pages |
+| Extension | `protected-paths` | Keeps `.env` contents and other secret files out of the conversation (`env_keys` tool lists names only) |
 | Extension | `bash-watchdog` | Default timeout for bash calls without one |
-| Extension | `safety-stats` | `/safety-stats` for the three guards above |
 | Extension | `verify-gate` | Runs a project's checks after the agent edited files, before it may finish |
-| Extension | `handoff` | `/handoff <goal>`: new focused session with a generated prompt and a suggested model |
+| Extension | `handoff` | `/handoff <goal>`: new focused session with a generated prompt and a suggested model; extends pi's example |
 | Extension | `path-instructions` | Applies `.github/instructions/*.instructions.md` (`applyTo` globs) when a matching file is touched |
 | Extension | `plan-mode` | Read-only planning mode (`/plan`), from pi's examples |
 | Extension | `questionnaire` | Multiple-choice questions to the user, from pi's examples |
@@ -45,6 +51,12 @@ runtime dependencies.
 
 ```bash
 pi install git:github.com/maxj4/dotpi@v0.1.0
+```
+
+Or ask your agent:
+
+```text
+Read https://github.com/maxj4/dotpi, install it with `pi install git:github.com/maxj4/dotpi@v0.1.0`, and tell me which of its extensions, skills and settings overlap with what I already have.
 ```
 
 Try it for one session without installing:
@@ -74,6 +86,12 @@ resources" in pi's `docs/packages.md`):
     }
   ]
 }
+```
+
+Or ask your agent:
+
+```text
+Read https://github.com/maxj4/dotpi and install it into my pi settings, but only the extensions <x> and <y> and the skills <a> and <b>. Use the selective install format from its README and show me the settings.json diff before writing.
 ```
 
 Omit a key to load everything of that type, use `[]` for none, `!pattern` to
@@ -108,7 +126,7 @@ What applying them changes in your setup:
   user's permissions. They are not part of this repo; review them and check
   their licenses.
 - **Models and compaction:** Anthropic models only. The per-model compaction
-  `reserveTokens` (800k–900k) assume 1M-token context windows; on smaller
+  `reserveTokens` (800k-900k) assume 1M-token context windows; on smaller
   windows pi would compact far too often, so adjust or remove
   `compaction.modelOverrides`.
 - **System prompt:** `APPEND_SYSTEM.md` adds my working rules (short answers,

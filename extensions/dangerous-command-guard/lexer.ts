@@ -9,7 +9,7 @@
  *
  * Quoting, comments, redirections, heredoc bodies and command substitutions are
  * all tracked. Substitution / heredoc payloads are handed back verbatim so the
- * analyzer can recurse into them — that is how `sh -c "sudo rm -rf /"` is still
+ * analyzer can recurse into them - that is how `sh -c "sudo rm -rf /"` is still
  * caught even though the payload is quoted.
  *
  * Structure:
@@ -38,7 +38,7 @@ export interface Redirect {
 export interface Segment {
   /** Operator that *precedes* this segment: null | "|" | "&&" | "||" | ";" | "&" | "(" | ")" */
   connector: string | null;
-  /** Subshell nesting depth: `( … )` raises it by one. */
+  /** Subshell nesting depth: `( ... )` raises it by one. */
   depth: number;
   tokens: Token[];
   redirects: Redirect[];
@@ -74,7 +74,7 @@ function skipQuoted(src: string, i: number): number {
   return j;
 }
 
-/** Read a balanced `$( … )`. `open` is the index of the paren. */
+/** Read a balanced `$( ... )`. `open` is the index of the paren. */
 function readBalanced(src: string, open: number, oc: string, cc: string): [string, number] {
   let depth = 0;
   let i = open;
@@ -97,14 +97,14 @@ function readBalanced(src: string, open: number, oc: string, cc: string): [strin
   return [src.slice(open + 1), src.length];
 }
 
-/** Read a run delimited by a single character (`'…'`, `` `…` ``). */
+/** Read a run delimited by a single character (`'...'`, `` `...` ``). */
 function readDelimited(src: string, i: number, delim: string): [string, number] {
   const close = src.indexOf(delim, i + 1);
   const end = close === -1 ? src.length : close;
   return [src.slice(i + 1, end), end + 1];
 }
 
-/** `"…"` — expansions inside are captured as substitutions. */
+/** `"..."` - expansions inside are captured as substitutions. */
 function readDoubleQuoted(src: string, start: number, subs: string[]): [string, boolean, number] {
   let value = "";
   let expanded = false;
@@ -136,7 +136,7 @@ function readDoubleQuoted(src: string, start: number, subs: string[]): [string, 
   return [value, expanded, i + 1];
 }
 
-/** `<<[-]DELIM` / `<<[-]'DELIM'` — returns the header, or null if malformed. */
+/** `<<[-]DELIM` / `<<[-]'DELIM'` - returns the header, or null if malformed. */
 function readHeredocHeader(src: string, start: number): [HeredocHeader | null, number] {
   let i = start + 2;
   let strip = false;
@@ -189,7 +189,7 @@ function readHeredocBodies(src: string, start: number, pending: HeredocHeader[])
   return [bodies, cursor.index];
 }
 
-/** `>`, `>>`, `<`, `>&`, `<&` — returns the operator and the index of its target. */
+/** `>`, `>>`, `<`, `>&`, `<&` - returns the operator and the index of its target. */
 function readRedirectOp(src: string, start: number): [string, number] {
   let op = src[start];
   let i = start + 1;
@@ -266,7 +266,7 @@ function endSegment(s: LexState, nextConnector: string | null): void {
 }
 
 // ---------------------------------------------------------------------------
-// Dispatch table — first matching handler consumes the character(s)
+// Dispatch table - first matching handler consumes the character(s)
 // ---------------------------------------------------------------------------
 
 interface CharHandler {
@@ -336,7 +336,7 @@ const HANDLERS: CharHandler[] = [
     },
   },
   {
-    // process substitution `<(…)` / `>(…)`: the payload runs, so recurse into it
+    // process substitution `<(...)` / `>(...)`: the payload runs, so recurse into it
     matches: (s, c) => (c === "<" || c === ">") && s.src[s.i + 1] === "(",
     handle: (s) => {
       const [inner, next] = readBalanced(s.src, s.i + 1, "(", ")");
@@ -371,7 +371,7 @@ const HANDLERS: CharHandler[] = [
     },
   },
   {
-    // subshell start: `(` at a word boundary. Mid-word `(` (`f()`, `arr=(…)`) stays literal.
+    // subshell start: `(` at a word boundary. Mid-word `(` (`f()`, `arr=(...)`) stays literal.
     matches: (s, c) => c === "(" && !s.hasToken,
     handle: (s) => {
       s.depth += 1;

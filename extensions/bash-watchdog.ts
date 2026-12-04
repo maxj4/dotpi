@@ -1,7 +1,7 @@
 /**
  * bash-watchdog.ts
  *
- * DEFAULT TIMEOUT — every bash call without an explicit `timeout` gets one, so
+ * DEFAULT TIMEOUT - every bash call without an explicit `timeout` gets one, so
  * a runaway command (`find /` into a mounted drive, a hung server) can't block the
  * session or a subagent indefinitely. Applies to codemode's nested bash calls
  * too (they pass through the same tool_call hooks).
@@ -11,7 +11,7 @@
  * added on top (capped at MAX_TIMEOUT_SEC). Without this, `sleep 45; tail log`
  * or `timeout 280 npm install` were killed at 30s (2026-11-24 audit: ~20 of 46
  * watchdog kills were legitimate waits/installs). Matching is textual, so
- * `echo "sleep 99"` also extends the limit — harmless, it only lengthens it.
+ * `echo "sleep 99"` also extends the limit - harmless, it only lengthens it.
  * Sleeps inside loops count once.
  *
  * The bash tool's own schema says "no default timeout", so a prompt guideline

@@ -2,7 +2,7 @@
  * Path-Scoped Instructions Injector
  *
  * GitHub Copilot supports `.github/instructions/*.instructions.md` files with an
- * `applyTo` glob in their frontmatter — Copilot auto-applies them when you touch
+ * `applyTo` glob in their frontmatter - Copilot auto-applies them when you touch
  * a matching file. Pi has no equivalent, so repos that use them fall back to a
  * hand-maintained table in AGENTS.md telling the agent to "read the relevant one
  * yourself". That is unreliable, and the table drifts: instruction files that
@@ -17,11 +17,11 @@
  *   - Injects via `tool_result` (which can modify content) rather than blocking,
  *     so it never costs an extra turn.
  *   - Each instruction file is injected at most once per session.
- *   - Fully generic — activates in any repo that has `.github/instructions/`.
+ *   - Fully generic - activates in any repo that has `.github/instructions/`.
  *
  * Commands:
- *   /instructions        — show discovered instruction files and injection state
- *   /instructions-reset  — allow already-injected files to be injected again
+ *   /instructions        - show discovered instruction files and injection state
+ *   /instructions-reset  - allow already-injected files to be injected again
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -132,7 +132,7 @@ function loadInstructionFiles(root: string): InstructionFile[] {
         body: body.trim(),
       });
     } catch {
-      // Unreadable file — skip rather than break the tool call.
+      // Unreadable file - skip rather than break the tool call.
     }
   }
   return files;
@@ -165,7 +165,7 @@ export default function (pi: ExtensionAPI) {
 
     const abs = isAbsolute(rawPath) ? resolve(rawPath) : resolve(ctx.cwd, rawPath);
     const rel = relative(root, abs);
-    // Outside the repo — nothing to apply.
+    // Outside the repo - nothing to apply.
     if (!rel || rel.startsWith("..") || isAbsolute(rel)) return undefined;
     const relPosix = rel.split(sep).join("/");
 
@@ -190,7 +190,7 @@ export default function (pi: ExtensionAPI) {
       const body =
         f.body.length > MAX_INJECT_CHARS
           ? f.body.slice(0, MAX_INJECT_CHARS) +
-            `\n\n… [truncated — read ${join(INSTRUCTIONS_DIR, f.name)} in full if you need the rest]`
+            `\n\n... [truncated - read ${join(INSTRUCTIONS_DIR, f.name)} in full if you need the rest]`
           : f.body;
       blocks.push(
         `<project-instructions file="${join(INSTRUCTIONS_DIR, f.name)}" applies-to="${f.globs.join(", ")}" matched="${relPosix}">\n` +
@@ -232,7 +232,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       const lines = [
-        `Path-scoped instructions — root: ${root}`,
+        `Path-scoped instructions - root: ${root}`,
         `Injects into: ${[...TOOLS].join(", ")} results, once per file per session.`,
         "",
         ...files.map(

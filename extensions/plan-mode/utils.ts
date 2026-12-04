@@ -136,12 +136,12 @@ export function extractTodoItems(message: string): TodoItem[] {
 	const items: TodoItem[] = [];
 	// Take the LAST "Plan:" section: since getTextContent includes thinking blocks,
 	// a draft in the reasoning block can precede the user-visible plan in the text
-	// block — the text block comes last in content order.
+	// block - the text block comes last in content order.
 	const headers = [...message.matchAll(/\*{0,2}Plan:\*{0,2}\s*\n/gi)];
 	if (headers.length === 0) return items;
 	const lastHeader = headers[headers.length - 1];
 	const planSection = message.slice((lastHeader.index ?? 0) + lastHeader[0].length);
-	// Full-line capture: step titles may contain bold/italic/backticks ("1. **Step** \`x\` …").
+	// Full-line capture: step titles may contain bold/italic/backticks ("1. **Step** \`x\` ...").
 	// cleanStepText strips the markdown; / and - items are still skipped below.
 	const numberedPattern = /^\s*(\d+)[.)]\s+(.+)$/gm;
 
@@ -170,7 +170,7 @@ export function extractDoneSteps(message: string): number[] {
 	for (const match of message.matchAll(/\bDone\s*:\s*(\d+)\b/gi)) {
 		steps.push(Number(match[1]));
 	}
-	// "Step 1 done", "Step 2 is complete", "Step 3 finished" — adjacency-anchored,
+	// "Step 1 done", "Step 2 is complete", "Step 3 finished" - adjacency-anchored,
 	// so "Step 9 is not done" / "Step 9 incomplete" never match.
 	for (const match of message.matchAll(/\bStep\s*(\d+)\s+(?:is\s+)?(?:done|complete|completed|finished)\b/gi)) {
 		steps.push(Number(match[1]));

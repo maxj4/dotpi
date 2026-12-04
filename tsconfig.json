@@ -15,7 +15,6 @@
     "extensions/trim-tool-descriptions.ts",
     "extensions/protected-paths.ts",
     "extensions/verify-gate.ts",
-    "extensions/safety-stats.ts",
     "extensions/dangerous-command-guard/index.ts",
     "extensions/git-safety.ts",
     "extensions/handoff.ts",

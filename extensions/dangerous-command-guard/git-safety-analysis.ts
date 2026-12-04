@@ -46,7 +46,7 @@ export interface GitSafetyFinding {
 interface GitInvocation {
   subcommand: string;
   args: string[];
-  /** Values of argument tokens that contained `$VAR` / `$(…)` expansion. */
+  /** Values of argument tokens that contained `$VAR` / `$(...)` expansion. */
   expanded: Set<string>;
   dir?: string;
 }

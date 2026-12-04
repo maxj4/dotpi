@@ -6,7 +6,7 @@
  * rewrites the provider payload: memory_add keeps the full text, the other two get a short
  * pointer. Saves ~1k input tokens per request.
  *
- * Deterministic rewrite → prompt caching stays intact. Payloads without a `tools` array
+ * Deterministic rewrite -> prompt caching stays intact. Payloads without a `tools` array
  * (e.g. incremental thread continuations) are passed through unchanged.
  * Remove this file if a future pi-hermes-memory version shortens the descriptions itself.
  */
