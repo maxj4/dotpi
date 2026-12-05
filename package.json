@@ -15,9 +15,13 @@
     "pi-package"
   ],
   "type": "module",
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "extensions",
+    "!extensions/dangerous-command-guard/test.mjs",
+    "!extensions/dangerous-command-guard/replay.mjs",
     "skills",
     "prompts",
     "themes",
