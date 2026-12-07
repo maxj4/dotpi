@@ -191,6 +191,9 @@ const authSweepNo = ["rg key ~", "rg key ~/.pi/agent/extensions", "grep -rl key 
 for (const c of authSweepYes) assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep expected: ${c}`);
 for (const c of authSweepNo) assert.deepEqual(bashSweepRefs(c, "/", T), [], `no auth sweep expected: ${c}`);
 // POSIX bracket classes: bash expands them; rg support varies by version, so rg/grep-tool globs with them never narrow
+for (const c of ["cat ~/.pi/agent/{a..c}uth.json", "cat ~/.pi/agent/auth.{i..k}son", "cat ~/.pi/agent/auth.{j..j..0}son"])
+  assert.ok(bashSecretRefs(c, "/", T).length > 0, `bash sequence reaching auth.json: ${c}`);
+assert.deepEqual(bashSweepRefs("rg -g '!{a..c}uth.json' key ~/.pi/agent", "/", T).filter((r) => r.includes("auth.json")).length, 1, "rg reads sequences literally: no exclusion");
 for (const c of ["cat ~/.pi/agent/[[:alpha:]]uth.json", "cat ~/.pi/agent/[[:lower:]]ut[!0-9]?json", "cat ~/.pi/agent/[]a]uth.json"])
   assert.ok(bashSecretRefs(c, "/", T).length > 0, `POSIX/bracket glob reaching auth.json: ${c}`);
 assert.deepEqual(bashSecretRefs("cat ~/.pi/agent/[[:digit:]]uth.json", "/", T), [], "[[:digit:]] cannot match auth.json");
@@ -209,6 +212,11 @@ assert.ok(bashSweepRefs("rg -g '*' x", P).length > 0, "rg -g '*' reads .env with
 assert.deepEqual(bashSweepRefs("rg -g '*.ts' x", P), [], "rg -g '*.ts' does not reach .env");
 assert.deepEqual(bashSweepRefs("rg -g '!.env*' x", P), [], "negated glob only");
 assert.ok(bashSecretRefs("cat .e[[:alpha:]]v.local", P).length > 0, "bash POSIX class glob reaching .env.local");
+// bash sequence expressions (rg globs read them literally, so they stay off there)
+for (const c of ["cat .e{n..n}v.local", "cat .env.{j..m}ocal", "cat .env.{p..l..2}ocal", "cat .env{.local,{0..2}}", "cat .env.lo{b..d}al"])
+  assert.ok(bashSecretRefs(c, P).length > 0, `bash sequence reaching .env: ${c}`);
+assert.ok(bashSecretRefs("cat x{1..5000}", P).some((r) => r.includes("too many")), "huge sequence counts");
+for (const c of ["cat .e{a..3}v", "echo {1..3}", "cat '.e{n..n}v.local'", "cat .e{a..c}v.local"]) assert.deepEqual(bashSecretRefs(c, P), [], `no secret ref: ${c}`);
 assert.ok(grepToolSweepRef({ path: P, glob: "[[:punct:]]env*" }, P) !== null, "grep tool POSIX glob over .env dir");
 assert.ok(bashSweepRefs("rg --hidden -g '![[:punct:]]env*' x", P).length > 0, "negated POSIX glob does not exempt .env (rg 15 ignores it)");
 // case-insensitive rg globs (--iglob, --glob-case-insensitive; last of it / --no-... wins)

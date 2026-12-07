@@ -138,7 +138,7 @@ export function bashSecretRefs(command: string, cwd: string = process.cwd(), hom
       const ranges = t.quotedRanges ?? (t.quoteStart === -1 ? [] : [[t.quoteStart, Infinity]]);
       const active = (re: RegExp) => [...t.value.matchAll(re)].some((m) => !ranges.some(([a, b]) => m.index >= a && m.index < b));
       const globActive = active(/[*?[]/g);
-      const alts = active(/\{/g) ? expandBraces(t.value) : [t.value];
+      const alts = active(/\{/g) ? expandBraces(t.value, BRACE_MAX, true) : [t.value];
       if (!alts) {
         // `{,}{,}...{.env,}`: too many alternatives to check one by one, so it counts.
         add(`${t.value} (too many brace alternatives to check)`);
@@ -357,9 +357,10 @@ const BRACE_MAX = 1024;
  * Brace expansion (`*.{ts,tsx}`, nested groups too), deduplicated. A one-item group (`{a}`)
  * expands like rg does (bash keeps it literal; wider is fine here); an unmatched brace stays
  * literal. Returns null when the result would exceed `max` alternatives; the work stays
- * bounded by `max` (left-to-right product, aborted early).
+ * bounded by `max` (left-to-right product, aborted early). `sequences`: also expand bash
+ * sequence expressions (`{a..c}`); off for rg globs, which read them literally.
  */
-function expandBraces(s: string, max: number = BRACE_MAX): string[] | null {
+function expandBraces(s: string, max: number = BRACE_MAX, sequences = false): string[] | null {
   let acc = new Set([""]);
   let lit = "";
   for (let i = 0; i < s.length; i += 1) {
@@ -381,10 +382,15 @@ function expandBraces(s: string, max: number = BRACE_MAX): string[] | null {
     }
     bounds.push(close);
     const alts = new Set<string>();
-    for (let k = 0; k + 1 < bounds.length; k += 1) {
-      const sub = expandBraces(s.slice(bounds[k] + 1, bounds[k + 1]), max);
-      if (!sub) return null;
-      for (const a of sub) alts.add(a);
+    const seq = sequences && bounds.length === 2 ? braceSequence(s.slice(i + 1, close), max) : undefined;
+    if (seq === null) return null;
+    if (seq) for (const a of seq) alts.add(a);
+    else {
+      for (let k = 0; k + 1 < bounds.length; k += 1) {
+        const sub = expandBraces(s.slice(bounds[k] + 1, bounds[k + 1]), max, sequences);
+        if (!sub) return null;
+        for (const a of sub) alts.add(a);
+      }
     }
     const next = new Set<string>();
     for (const head of acc) {
@@ -398,6 +404,28 @@ function expandBraces(s: string, max: number = BRACE_MAX): string[] | null {
     i = close;
   }
   return [...acc].map((head) => head + lit);
+}
+
+/**
+ * Bash sequence expression body (`a..c`, `01..10`, `1..9..2`): its items, null above `max`,
+ * undefined when `body` is no sequence (bash keeps it literal). Integers keep zero padding;
+ * letters span the ASCII range between them (`Y..b` includes `[`); the step's sign is ignored.
+ */
+function braceSequence(body: string, max: number): string[] | null | undefined {
+  const m = /^(?:(-?\d+)\.\.(-?\d+)|([a-zA-Z])\.\.([a-zA-Z]))(?:\.\.(-?\d+))?$/.exec(body);
+  if (!m) return undefined;
+  const step = Math.abs(Number(m[5] ?? 1)) || 1;
+  const num = m[1] !== undefined;
+  const from = num ? Number(m[1]) : m[3].charCodeAt(0);
+  const to = num ? Number(m[2]) : m[4].charCodeAt(0);
+  if (Math.floor(Math.abs(to - from) / step) + 1 > max) return null;
+  const padded = num && (/^-?0\d/.test(m[1]) || /^-?0\d/.test(m[2]));
+  const width = padded ? Math.max(m[1].length, m[2].length) : 0;
+  const out: string[] = [];
+  for (let v = from; from <= to ? v <= to : v >= to; v += from <= to ? step : -step) {
+    out.push(num ? (v < 0 ? "-" + String(-v).padStart(width - 1, "0") : String(v).padStart(width, "0")) : String.fromCharCode(v));
+  }
+  return out;
 }
 
 /**
