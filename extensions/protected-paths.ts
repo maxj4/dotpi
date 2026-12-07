@@ -487,8 +487,18 @@ function parseArgs(args: string[], spec: ArgSpec): ParsedArgs {
 
 const GREP_SPEC: ArgSpec = {
   shortValue: "efmABCdD",
-  longValue: new Set(["--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context", "--directories", "--devices", "--label", "--color", "--colour"]),
+  longValue: new Set(["--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context", "--directories", "--devices", "--label", "--color", "--colour", "--include", "--exclude"]),
 };
+
+/**
+ * GNU grep --include/--exclude (in command-line order): the last option matching `name` wins; a
+ * name no option matches is searched unless the first option is --include.
+ */
+function grepFilterIncludes(name: string, filters: [string, string][]): boolean {
+  let last: string | undefined;
+  for (const [o, g] of filters) if (globRegex(g).test(name)) last = o;
+  return last ? last === "--include" : filters[0]?.[0] !== "--include";
+}
 const RG_SPEC: ArgSpec = {
   shortValue: "efgtTmABCjMEr",
   longValue: new Set([
@@ -546,12 +556,10 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
         p.values.some(([o, v]) => (o === "-d" || o === "--directories") && v === "recurse");
       if (!recursive) return;
       if (p.shorts.some((f) => "lLcq".includes(f)) || ["--files-with-matches", "--files-without-match", "--count", "--quiet", "--silent"].some((o) => p.longs.has(o))) return;
-      const longValues = (opt: string) => args.filter((a) => a.startsWith(`${opt}=`)).map((a) => a.slice(opt.length + 1));
-      const includes = longValues("--include");
-      const authSearched = !longValues("--exclude").some((g) => globRegex(g).test("auth.json")) && (includes.length === 0 || includes.some((g) => globRegex(g).test("auth.json")));
-      if (authSearched) checkAuth(`${name} -r`, searchRoots(p), () => true, false);
-      const excluded = p.values.some(([o, v]) => o === "--exclude" && globMatchesEnv(v));
-      if (!excluded) check(`${name} -r`, searchRoots(p));
+      const filters = p.values.filter(([o]) => o === "--include" || o === "--exclude");
+      const searched = (n: string) => grepFilterIncludes(n, filters);
+      if (searched("auth.json")) checkAuth(`${name} -r`, searchRoots(p), () => true, false);
+      check(`${name} -r`, searchRoots(p), searched);
       return;
     }
 

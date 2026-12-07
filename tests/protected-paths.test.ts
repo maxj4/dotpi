@@ -204,6 +204,14 @@ for (const c of ["rg -g '*.JSON' key ~/.pi/agent", "rg --glob-case-insensitive -
 assert.ok(bashSweepRefs("rg --hidden -g '!.ENV*' x", P).length > 0, "case-sensitive negation does not exclude .env");
 assert.deepEqual(bashSweepRefs("rg --hidden --iglob '!.ENV*' x", P), [], "ci negation excludes .env");
 assert.ok(bashSweepRefs("rg --iglob '.ENV*' x", P).length > 0, "ci positive glob whitelists .env");
+// GNU grep --include/--exclude: last matching option wins; unmatched names searched unless the first option is --include
+for (const c of ["grep -r --exclude=auth.json --include=auth.json key ~/.pi/agent", "grep -r --exclude='*.md' --include='*.ts' key ~/.pi/agent",
+  "grep -r --include auth.json key ~/.pi/agent", "grep -r --exclude '*.ts' key ~/.pi/agent"])
+  assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `grep filter auth sweep expected: ${c}`);
+for (const c of ["grep -r --include=auth.json --exclude=auth.json key ~/.pi/agent", "grep -r --include='*.md' --exclude='*.ts' key ~/.pi/agent", "grep -r --exclude auth.json key ~/.pi/agent"])
+  assert.deepEqual(bashSweepRefs(c, "/", T), [], `grep filter excludes auth.json: ${c}`);
+assert.ok(bashSweepRefs("grep -r --exclude='.env*' --include='.env*' x .", P).length > 0, "last --include re-adds .env");
+assert.deepEqual(bashSweepRefs("grep -r --exclude '.env*' x .", P), [], "separate-value --exclude");
 rmSync(T, { recursive: true, force: true });
 
 asked2.length = 0;
