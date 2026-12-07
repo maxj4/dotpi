@@ -190,6 +190,12 @@ const authSweepNo = ["rg key ~", "rg key ~/.pi/agent/extensions", "grep -rl key 
   "rg -t ts key ~/.pi/agent", "grep -r --include='*.ts' key ~/.pi/agent", "grep -r --exclude=auth.json key ~/.pi/agent", "grep key ~/.pi/agent/settings.json"];
 for (const c of authSweepYes) assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep expected: ${c}`);
 for (const c of authSweepNo) assert.deepEqual(bashSweepRefs(c, "/", T), [], `no auth sweep expected: ${c}`);
+// POSIX bracket classes: bash expands them; rg support varies by version, so rg/grep-tool globs with them never narrow
+for (const c of ["cat ~/.pi/agent/[[:alpha:]]uth.json", "cat ~/.pi/agent/[[:lower:]]ut[!0-9]?json", "cat ~/.pi/agent/[]a]uth.json"])
+  assert.ok(bashSecretRefs(c, "/", T).length > 0, `POSIX/bracket glob reaching auth.json: ${c}`);
+assert.deepEqual(bashSecretRefs("cat ~/.pi/agent/[[:digit:]]uth.json", "/", T), [], "[[:digit:]] cannot match auth.json");
+assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "[[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool POSIX glob: no narrowing");
+assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "![[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool negated POSIX glob: no narrowing");
 // a hidden default auth.json must not mask a visible relocated one (rg without --hidden reads the latter)
 mkdirSync(join(T, "visible-agent")); writeFileSync(join(T, "visible-agent/auth.json"), "{}\n");
 process.env.PI_CODING_AGENT_DIR = join(T, "visible-agent");
@@ -202,6 +208,9 @@ assert.ok(bashSweepRefs("rg -g '.env*' x", P).length > 0, "rg -g '.env*' reads .
 assert.ok(bashSweepRefs("rg -g '*' x", P).length > 0, "rg -g '*' reads .env without --hidden");
 assert.deepEqual(bashSweepRefs("rg -g '*.ts' x", P), [], "rg -g '*.ts' does not reach .env");
 assert.deepEqual(bashSweepRefs("rg -g '!.env*' x", P), [], "negated glob only");
+assert.ok(bashSecretRefs("cat .e[[:alpha:]]v.local", P).length > 0, "bash POSIX class glob reaching .env.local");
+assert.ok(grepToolSweepRef({ path: P, glob: "[[:punct:]]env*" }, P) !== null, "grep tool POSIX glob over .env dir");
+assert.ok(bashSweepRefs("rg --hidden -g '![[:punct:]]env*' x", P).length > 0, "negated POSIX glob does not exempt .env (rg 15 ignores it)");
 // case-insensitive rg globs (--iglob, --glob-case-insensitive; last of it / --no-... wins)
 for (const c of ["rg --iglob '*.JSON' key ~/.pi/agent", "rg --glob-case-insensitive -g '*.JSON' key ~/.pi/agent", "rg --iglob 'AUTH.*' key ~/.pi/agent"])
   assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `ci auth sweep expected: ${c}`);

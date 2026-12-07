@@ -248,6 +248,38 @@ function cmdName(token: Token | undefined): string {
 }
 
 /** Shell glob -> anchored RegExp (`*`, `?`, `[...]`; no extglob). */
+const POSIX_CLASSES: Record<string, string> = {
+  alnum: "a-zA-Z0-9", alpha: "a-zA-Z", ascii: "\\x00-\\x7F", blank: " \\t", cntrl: "\\x00-\\x1F\\x7F", digit: "0-9",
+  graph: "!-~", lower: "a-z", print: " -~", punct: "!-\\/:-@\\[-`{-~", space: " \\t\\n\\v\\f\\r", upper: "A-Z",
+  word: "\\w", xdigit: "0-9A-Fa-f",
+};
+
+/**
+ * Glob bracket expression at glob[start] ("["), with `!`/`^` negation, a leading literal `]` and
+ * POSIX classes (`[[:punct:]]`, as bash and GNU grep read them): [regex class, index of the closing
+ * "]"], or null when unterminated. Unknown classes match any character (conservative).
+ */
+function bracketClass(glob: string, start: number): [string, number] | null {
+  let i = start + 1;
+  const negate = glob[i] === "!" || glob[i] === "^";
+  if (negate) i += 1;
+  let body = "";
+  for (let first = true; i < glob.length; i += 1, first = false) {
+    const c = glob[i];
+    if (c === "]" && !first) return [negate ? `[^/${body}]` : `[${body}]`, i];
+    if (c === "[" && glob[i + 1] === ":") {
+      const end = glob.indexOf(":]", i + 2);
+      if (end !== -1) {
+        body += POSIX_CLASSES[glob.slice(i + 2, end)] ?? "\\s\\S";
+        i = end + 1;
+        continue;
+      }
+    }
+    body += /[\\\][^]/.test(c) ? `\\${c}` : c;
+  }
+  return null;
+}
+
 function globRegex(glob: string, ci = false): RegExp {
   let re = "";
   for (let i = 0; i < glob.length; i += 1) {
@@ -255,11 +287,11 @@ function globRegex(glob: string, ci = false): RegExp {
     if (c === "*") re += "[^/]*";
     else if (c === "?") re += "[^/]";
     else if (c === "[") {
-      const end = glob.indexOf("]", i + 2);
-      if (end === -1) re += "\\[";
+      const b = bracketClass(glob, i);
+      if (!b) re += "\\[";
       else {
-        re += `[${glob.slice(i + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`;
-        i = end;
+        re += b[0];
+        i = b[1];
       }
     } else re += c.replace(/[.+^${}()|\\/]/g, "\\$&");
   }
@@ -380,6 +412,8 @@ function grepGlobFilter(glob: string | undefined, ci = false): (name: string) =>
   if (!glob) return all;
   // rg reads `\.env*` as `.env*`; globRegex would not, so escapes get no narrowing at all.
   if (glob.includes("\\") || glob.split("{").length !== glob.split("}").length) return all;
+  // POSIX classes (`[[:punct:]]`): rg 15 does not support them, newer rg does; no narrowing either way.
+  if (glob.includes("[:")) return all;
   const negated = glob.startsWith("!");
   const alts = expandBraces(glob.slice(negated ? 1 : 0).replace(/^(?:\.\/)+/, ""));
   if (!alts) return all;
@@ -595,7 +629,7 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
         if (positive.length > 0) check("rg -g", searchRoots(p), (n) => positive.some(({ g, ci }) => grepGlobFilter(g, ci)(n)));
         return;
       }
-      const excluded = globs.some(({ g, ci }) => g.startsWith("!") && globMatchesEnv(g.slice(1), ci));
+      const excluded = globs.some(({ g, ci }) => g.startsWith("!") && !g.includes("[:") && globMatchesEnv(g.slice(1), ci));
       if (!excluded) check("rg --hidden", searchRoots(p));
       return;
     }
