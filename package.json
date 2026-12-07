@@ -48,6 +48,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run typecheck && npm test",
     "test": "node --experimental-strip-types tests/protected-paths.test.ts && node --experimental-strip-types tests/verify-gate.test.ts && node --experimental-strip-types tests/handoff.test.ts && node extensions/dangerous-command-guard/test.mjs"
   },
   "peerDependencies": {

@@ -51,4 +51,4 @@ for f in "${FILES[@]}"; do
 done
 [ "$EXAMPLES" = 1 ] || echo "Examples not installed (verify-gate, handoff); add --with-examples or copy them by hand."
 if [ "$DRY" = 1 ]; then echo "Dry run: nothing was changed."; else echo "Done. Nothing was deleted."; fi
-echo "Add this package with: pi install git:github.com/maxj4/dotpi"
+echo "Add this package with: pi install npm:@maxj4/dotpi"
