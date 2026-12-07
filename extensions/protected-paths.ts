@@ -48,7 +48,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { effectiveArgv } from "./dangerous-command-guard/analysis.ts";
 import { lex, type Segment, type Token } from "./dangerous-command-guard/lexer.ts";
@@ -574,6 +574,60 @@ const RG_SPEC: ArgSpec = {
   ]),
 };
 
+const ROOT_PATHS_MAX = 256;
+
+/**
+ * Bash pathname expansion of absolute `pattern`: dot entries only for a part starting with ".",
+ * no match leaves the pattern as is. Null past ROOT_PATHS_MAX paths.
+ */
+function expandPathGlob(pattern: string): string[] | null {
+  let acc: string[] = [sep];
+  for (const part of pattern.split(sep)) {
+    if (!part) continue;
+    if (!hasGlob(part)) {
+      acc = acc.map((d) => join(d, part));
+      continue;
+    }
+    const re = globRegex(part);
+    const next: string[] = [];
+    for (const d of acc) {
+      let names: string[];
+      try {
+        names = readdirSync(d);
+      } catch {
+        continue;
+      }
+      for (const n of names) {
+        if (n.startsWith(".") && !part.startsWith(".")) continue;
+        if (!re.test(n)) continue;
+        next.push(join(d, n));
+        if (next.length > ROOT_PATHS_MAX) return null;
+      }
+    }
+    acc = next;
+  }
+  return acc.length ? acc : [pattern];
+}
+
+/**
+ * Absolute paths bash hands a search tool for the root word `root` (braces incl. sequences, `~`,
+ * globs), or null when there are too many to check. Quoting is not tracked: a quoted root is
+ * expanded too (wider is fine here).
+ */
+function expandRoot(root: string, dir: string, home: string): string[] | null {
+  const alts = expandBraces(root, BRACE_MAX, true);
+  if (!alts) return null;
+  const out: string[] = [];
+  for (const alt of alts) {
+    const abs = resolveToolPath(alt, dir, home);
+    const paths = hasGlob(alt) ? expandPathGlob(abs) : [abs];
+    if (!paths) return null;
+    out.push(...paths);
+    if (out.length > ROOT_PATHS_MAX) return null;
+  }
+  return out;
+}
+
 /** Search roots: positionals after the pattern (unless -e/-f supplied it), default ".". */
 function searchRoots(p: ParsedArgs): string[] {
   const patternGiven = p.values.some(([o]) => ["-e", "-f", "--regexp", "--file"].includes(o));
@@ -592,7 +646,12 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
   const check = (tool: string, roots: string[], include?: (name: string) => boolean) => {
     for (const dir of cwds) {
       for (const root of roots) {
-        const found = findEnvFile(resolveToolPath(root, dir, home), include);
+        const paths = expandRoot(root, dir, home);
+        if (!paths) {
+          refs.push(`${tool} over ${root} (too many paths to check)`);
+          continue;
+        }
+        const found = paths.map((path) => findEnvFile(path, include)).find((f) => f);
         if (found) refs.push(`${tool} over ${root} (contains ${found})`);
       }
     }
@@ -603,7 +662,12 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
     for (const dir of cwds) {
       for (const root of roots) {
         const visible = (rel: string) => !(skipHidden && rel.split(sep).some((part) => part.startsWith(".")));
-        const rel = authJsonUnder(resolveToolPath(root, dir, home), home, include, visible);
+        const paths = expandRoot(root, dir, home);
+        if (!paths) {
+          refs.push(`${tool} over ${root} (too many paths to check)`);
+          continue;
+        }
+        const rel = paths.map((path) => authJsonUnder(path, home, include, visible)).find((r) => r);
         if (rel) refs.push(`${tool} over ${root} (contains ${rel})`);
       }
     }

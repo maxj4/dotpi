@@ -199,6 +199,11 @@ for (const c of ["cat ~/.pi/agent/[[:alpha:]]uth.json", "cat ~/.pi/agent/[[:lowe
 assert.deepEqual(bashSecretRefs("cat ~/.pi/agent/[[:digit:]]uth.json", "/", T), [], "[[:digit:]] cannot match auth.json");
 assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "[[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool POSIX glob: no narrowing");
 assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "![[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool negated POSIX glob: no narrowing");
+// search roots are expanded like bash does (braces incl. sequences, globs without dotfiles)
+for (const c of ["grep -r key ~/.pi/agen?", "grep -r key ~/.pi/{agent,agent}", "rg key ~/.pi/agen?", "rg key ~/.pi/{a..a}gent", "grep -r key ~/.p[i]/*", "rg key ~/.pi/ag*/"])
+  assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep via expanded root: ${c}`);
+for (const c of ["rg key ~/.pi/agent/ext*", "grep -r key ~/[!.a]*", "rg key ~/.pi/nomatch*"])
+  assert.deepEqual(bashSweepRefs(c, "/", T), [], `no auth sweep via expanded root: ${c}`);
 // a hidden default auth.json must not mask a visible relocated one (rg without --hidden reads the latter)
 mkdirSync(join(T, "visible-agent")); writeFileSync(join(T, "visible-agent/auth.json"), "{}\n");
 process.env.PI_CODING_AGENT_DIR = join(T, "visible-agent");
@@ -212,6 +217,14 @@ assert.ok(bashSweepRefs("rg -g '*' x", P).length > 0, "rg -g '*' reads .env with
 assert.deepEqual(bashSweepRefs("rg -g '*.ts' x", P), [], "rg -g '*.ts' does not reach .env");
 assert.deepEqual(bashSweepRefs("rg -g '!.env*' x", P), [], "negated glob only");
 assert.ok(bashSecretRefs("cat .e[[:alpha:]]v.local", P).length > 0, "bash POSIX class glob reaching .env.local");
+{
+  const r = bashSweepRefs("grep -r x *", P);
+  assert.ok(r.length > 0 && !r[0].includes(".env.local"), "`*` root expands to apps/node_modules (bash skips the dotfile .env.local)");
+}
+assert.ok(bashSweepRefs("grep -r x {src,apps}", P).length > 0, "brace roots");
+assert.deepEqual(bashSweepRefs("grep -r x src/* docs", P), [], "glob root without .env");
+assert.deepEqual(bashSweepRefs("grep -r x {src,docs}", P), [], "brace roots without .env");
+assert.ok(bashSweepRefs("grep -r x x{1..300}", P).some((r) => r.includes("too many")), "too many roots count");
 // bash sequence expressions (rg globs read them literally, so they stay off there)
 for (const c of ["cat .e{n..n}v.local", "cat .env.{j..m}ocal", "cat .env.{p..l..2}ocal", "cat .env{.local,{0..2}}", "cat .env.lo{b..d}al"])
   assert.ok(bashSecretRefs(c, P).length > 0, `bash sequence reaching .env: ${c}`);
