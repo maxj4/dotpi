@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.0] - 2026-11-27
+## [0.1.0] - 2026-12-07
 
 First public release.
 

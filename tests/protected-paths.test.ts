@@ -9,8 +9,6 @@ const cases: [string, any][] = [
   [`${W}/.env.local`, "secret"], [`${W}/.env`, "secret"], [`${W}/.env.example`, undefined],
   [`${H}/.pi/agent/auth.json`, "secret"], [`${H}/.ssh/id_ed25519`, "secret"], [`${H}/.ssh/id_ed25519.pub`, undefined],
   [`${H}/.ssh/known_hosts`, undefined], [`${H}/.aws/credentials`, "secret"], [`${H}/.netrc`, "secret"],
-  // legal pages are not protected (removed); make sure nothing still classifies them
-  [`${W}/src/app/agb/page.tsx`, undefined], [`${W}/src/app/impressum/page.tsx`, undefined],
   [`${W}/public/privacypolicy.html`, undefined], [`${W}/src/app/page.tsx`, undefined], [`${W}/src/lib/environment.ts`, undefined],
 ];
 for (const [p, want] of cases) assert.equal(classifyPath(p, H), want, p);
@@ -54,7 +52,6 @@ assert.equal(asked.length, 0);
 assert.equal(await call(ev("read", { path: ".env.example" }), tui), undefined);
 assert.equal(await call(ev("edit", { path: "src/app/page.tsx" }), tui), undefined);
 assert.equal(await call(ev("grep", { pattern: "x" }), tui), undefined);
-assert.equal(await call(ev("edit", { path: "src/app/agb/page.tsx" }), headless), undefined);  // legal pages not gated
 assert.equal((await call(ev("write", { path: ".env.local" }), headless)).block, true);
 assert.equal((await call(ev("bash", { command: "cat .env.local" }), headless)).block, true);
 answers = ["No, block it"]; assert.equal((await call(ev("write", { path: ".env.local" }), tui)).block, true);
@@ -74,8 +71,8 @@ assert.ok(!dump.includes("hunter2")); assert.ok(dump.includes("SECRET_A: set"));
 await assert.rejects(() => tool.execute("id", { path: join(d, "notes.txt") }, undefined, undefined, { cwd: d }));
 // --- bash sweeps (fixture project, never a real .env) ---
 const P = mkdtempSync(join(tmpdir(), "pp-proj-"));
-for (const dir of ["src/app/agb", "src/app/impressum", "apps/web/src", "docs", "node_modules/pkg"]) mkdirSync(join(P, dir), { recursive: true });
-for (const f of [".env.local", "apps/web/.env", "src/app/agb/page.tsx", "src/app/page.tsx", "docs/agb-notes.md", "node_modules/pkg/.env"]) writeFileSync(join(P, f), "X=1\n");
+for (const dir of ["src/app", "apps/web/src", "docs", "node_modules/pkg"]) mkdirSync(join(P, dir), { recursive: true });
+for (const f of [".env.local", "apps/web/.env", "src/app/page.tsx", "docs/notes.md", "node_modules/pkg/.env"]) writeFileSync(join(P, f), "X=1\n");
 
 const sweepYes = [
   "grep -rn STRIPE .", "grep -r STRIPE", "grep -Rni key", "grep --recursive x .", "grep -r -e x apps",
@@ -117,8 +114,7 @@ ext({ on: (e: string, h: any) => (h2[e] = h), registerTool: () => {}, registerCo
 const asked2: string[] = []; let answers2: any[] = [];
 const ui2 = { select: async (t: string) => { asked2.push(t); return answers2.shift(); }, notify: () => {} };
 const tui2 = { hasUI: true, cwd: P, ui: ui2 }, headless2 = { hasUI: false, cwd: P, ui: ui2 };
-const sedAgb = "sed -i s/a/b/ src/app/agb/page.tsx";
-assert.equal(await h2.tool_call(ev("bash", { command: sedAgb }), headless2), undefined); // legal pages not gated
+assert.equal(await h2.tool_call(ev("bash", { command: "sed -i s/a/b/ src/app/page.tsx" }), headless2), undefined);
 assert.equal((await h2.tool_call(ev("bash", { command: "grep -rn x ." }), headless2)).block, true);
 assert.equal(await h2.tool_call(ev("bash", { command: "grep -rn x src" }), headless2), undefined);
 answers2 = ["No, block it"]; assert.equal((await h2.tool_call(ev("bash", { command: "grep -rn x ." }), tui2)).block, true);
