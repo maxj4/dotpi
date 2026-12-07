@@ -248,7 +248,7 @@ function cmdName(token: Token | undefined): string {
 }
 
 /** Shell glob -> anchored RegExp (`*`, `?`, `[...]`; no extglob). */
-function globRegex(glob: string): RegExp {
+function globRegex(glob: string, ci = false): RegExp {
   let re = "";
   for (let i = 0; i < glob.length; i += 1) {
     const c = glob[i];
@@ -263,12 +263,12 @@ function globRegex(glob: string): RegExp {
       }
     } else re += c.replace(/[.+^${}()|\\/]/g, "\\$&");
   }
-  return new RegExp(`^${re}$`);
+  return new RegExp(`^${re}$`, ci ? "i" : "");
 }
 
 const hasGlob = (s: string) => /[*?[]/.test(s);
 /** True if `pattern` (a glob) would match a typical .env file name. */
-const globMatchesEnv = (pattern: string) => [".env", ".env.local", ".env.production"].some((n) => globRegex(pattern).test(n));
+const globMatchesEnv = (pattern: string, ci = false) => [".env", ".env.local", ".env.production"].some((n) => globRegex(pattern, ci).test(n));
 /** Unquoted arg whose last path part is a glob that expands to .env files (leading dot must be literal). */
 function isEnvGlob(arg: string): boolean {
   const last = arg.split("/").at(-1) ?? "";
@@ -375,7 +375,7 @@ function expandBraces(s: string, max: number = BRACE_MAX): string[] | null {
  * Anything unparseable (unbalanced braces, backslash escapes, too many alternatives) matches
  * every name.
  */
-function grepGlobFilter(glob: string | undefined): (name: string) => boolean {
+function grepGlobFilter(glob: string | undefined, ci = false): (name: string) => boolean {
   const all = () => true;
   if (!glob) return all;
   // rg reads `\.env*` as `.env*`; globRegex would not, so escapes get no narrowing at all.
@@ -386,10 +386,10 @@ function grepGlobFilter(glob: string | undefined): (name: string) => boolean {
   if (negated) {
     const bodies = alts.map((a) => a.replace(/^\*\*\//, ""));
     if (bodies.some((b) => b.includes("/"))) return all;
-    const res = bodies.map(globRegex);
+    const res = bodies.map((b) => globRegex(b, ci));
     return (name) => !res.some((r) => r.test(name));
   }
-  const res = alts.map((a) => globRegex(a.split("/").at(-1) || "**"));
+  const res = alts.map((a) => globRegex(a.split("/").at(-1) || "**", ci));
   return (name) => res.some((r) => r.test(name));
 }
 
@@ -561,19 +561,23 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
       if (p.shorts.some((f) => "lcq".includes(f)) || ["--files", "--files-with-matches", "--files-without-match", "--count", "--count-matches", "--quiet"].some((o) => p.longs.has(o))) return;
       // auth.json is no dotfile: an explicit root at or below the agent dir is read even without --hidden.
       // Skipped only when every -g glob leaves it out or a -t type list has no json.
-      const globs = p.values.filter(([o]) => o === "-g" || o === "--glob" || o === "--iglob").map(([, v]) => v);
+      // --iglob, and -g/--glob after --glob-case-insensitive (last of it / --no-... wins), ignore case.
+      const globCi = args.lastIndexOf("--glob-case-insensitive") > args.lastIndexOf("--no-glob-case-insensitive");
+      const globs = p.values
+        .filter(([o]) => o === "-g" || o === "--glob" || o === "--iglob")
+        .map(([o, v]) => ({ g: v, ci: o === "--iglob" || globCi }));
       const types = p.values.filter(([o]) => o === "-t" || o === "--type").map(([, v]) => v);
-      const authSearched = (globs.length === 0 || globs.some((g) => grepGlobFilter(g)("auth.json"))) && (types.length === 0 || types.includes("json"));
+      const authSearched = (globs.length === 0 || globs.some(({ g, ci }) => grepGlobFilter(g, ci)("auth.json"))) && (types.length === 0 || types.includes("json"));
       // A positive glob whitelists matching hidden entries even without --hidden
       // (`rg -g '*' x ~` reads ~/.pi/agent/auth.json, `rg -g '.env*' x` reads .env).
-      const positive = globs.filter((g) => !g.startsWith("!"));
+      const positive = globs.filter(({ g }) => !g.startsWith("!"));
       if (authSearched) checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), () => true, !hidden && positive.length === 0);
       if (!hidden) {
         // rg skips dotfiles (and so .env*) by default, unless a positive glob whitelists them
-        if (positive.length > 0) check("rg -g", searchRoots(p), (n) => positive.some((g) => grepGlobFilter(g)(n)));
+        if (positive.length > 0) check("rg -g", searchRoots(p), (n) => positive.some(({ g, ci }) => grepGlobFilter(g, ci)(n)));
         return;
       }
-      const excluded = p.values.some(([o, v]) => (o === "-g" || o === "--glob" || o === "--iglob") && v.startsWith("!") && globMatchesEnv(v.slice(1)));
+      const excluded = globs.some(({ g, ci }) => g.startsWith("!") && globMatchesEnv(g.slice(1), ci));
       if (!excluded) check("rg --hidden", searchRoots(p));
       return;
     }

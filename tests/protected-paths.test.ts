@@ -196,6 +196,14 @@ assert.ok(bashSweepRefs("rg -g '.env*' x", P).length > 0, "rg -g '.env*' reads .
 assert.ok(bashSweepRefs("rg -g '*' x", P).length > 0, "rg -g '*' reads .env without --hidden");
 assert.deepEqual(bashSweepRefs("rg -g '*.ts' x", P), [], "rg -g '*.ts' does not reach .env");
 assert.deepEqual(bashSweepRefs("rg -g '!.env*' x", P), [], "negated glob only");
+// case-insensitive rg globs (--iglob, --glob-case-insensitive; last of it / --no-... wins)
+for (const c of ["rg --iglob '*.JSON' key ~/.pi/agent", "rg --glob-case-insensitive -g '*.JSON' key ~/.pi/agent", "rg --iglob 'AUTH.*' key ~/.pi/agent"])
+  assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `ci auth sweep expected: ${c}`);
+for (const c of ["rg -g '*.JSON' key ~/.pi/agent", "rg --glob-case-insensitive --no-glob-case-insensitive -g '*.JSON' key ~/.pi/agent"])
+  assert.deepEqual(bashSweepRefs(c, "/", T), [], `case-sensitive glob, no auth sweep: ${c}`);
+assert.ok(bashSweepRefs("rg --hidden -g '!.ENV*' x", P).length > 0, "case-sensitive negation does not exclude .env");
+assert.deepEqual(bashSweepRefs("rg --hidden --iglob '!.ENV*' x", P), [], "ci negation excludes .env");
+assert.ok(bashSweepRefs("rg --iglob '.ENV*' x", P).length > 0, "ci positive glob whitelists .env");
 rmSync(T, { recursive: true, force: true });
 
 asked2.length = 0;
