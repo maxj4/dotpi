@@ -212,6 +212,12 @@ for (const c of ["grep -r --include=auth.json --exclude=auth.json key ~/.pi/agen
   assert.deepEqual(bashSweepRefs(c, "/", T), [], `grep filter excludes auth.json: ${c}`);
 assert.ok(bashSweepRefs("grep -r --exclude='.env*' --include='.env*' x .", P).length > 0, "last --include re-adds .env");
 assert.deepEqual(bashSweepRefs("grep -r --exclude '.env*' x .", P), [], "separate-value --exclude");
+// rg -t: `all`, --type-add/--type-clear and a matching positive glob re-include auth.json
+for (const c of ["rg -t all key ~/.pi/agent", "rg --type-add 'creds:*.json' -t creds key ~/.pi/agent", "rg -t ts --type-add 'ts:*.json' key ~/.pi/agent",
+  "rg -t ts -g '*.json' key ~/.pi/agent", "rg --type all key ~/.pi/agent"])
+  assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `rg type auth sweep expected: ${c}`);
+for (const c of ["rg -t ts -g '*.md' key ~/.pi/agent", "rg -t ts -g '!*.md' key ~/.pi/agent", "rg -t js key ~/.pi/agent"])
+  assert.deepEqual(bashSweepRefs(c, "/", T), [], `rg type excludes auth.json: ${c}`);
 rmSync(T, { recursive: true, force: true });
 
 asked2.length = 0;

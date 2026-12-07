@@ -504,7 +504,7 @@ const RG_SPEC: ArgSpec = {
   longValue: new Set([
     "--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "--max-count", "--after-context",
     "--before-context", "--context", "--threads", "--max-columns", "--encoding", "--replace", "--max-depth",
-    "--max-filesize", "--sort", "--sortr", "--colors", "--color", "--pre", "--pre-glob", "--type-add",
+    "--max-filesize", "--sort", "--sortr", "--colors", "--color", "--pre", "--pre-glob", "--type-add", "--type-clear",
     "--ignore-file", "--path-separator", "--context-separator", "--field-match-separator", "--engine",
   ]),
 };
@@ -575,7 +575,13 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
         .filter(([o]) => o === "-g" || o === "--glob" || o === "--iglob")
         .map(([o, v]) => ({ g: v, ci: o === "--iglob" || globCi }));
       const types = p.values.filter(([o]) => o === "-t" || o === "--type").map(([, v]) => v);
-      const authSearched = (globs.length === 0 || globs.some(({ g, ci }) => grepGlobFilter(g, ci)("auth.json"))) && (types.length === 0 || types.includes("json"));
+      const authGlobbed = globs.some(({ g, ci }) => grepGlobFilter(g, ci)("auth.json"));
+      // -t narrows only to built-in types without auth.json: `all`, --type-add/--type-clear redefinitions
+      // and a matching positive glob (globs override types) re-include it.
+      const typesCustom = p.values.some(([o]) => o === "--type-add" || o === "--type-clear");
+      const typeAllows = types.length === 0 || typesCustom || types.includes("json") || types.includes("all") ||
+        globs.some(({ g, ci }) => !g.startsWith("!") && grepGlobFilter(g, ci)("auth.json"));
+      const authSearched = (globs.length === 0 || authGlobbed) && typeAllows;
       // A positive glob whitelists matching hidden entries even without --hidden
       // (`rg -g '*' x ~` reads ~/.pi/agent/auth.json, `rg -g '.env*' x` reads .env).
       const positive = globs.filter(({ g }) => !g.startsWith("!"));
