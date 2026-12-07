@@ -190,6 +190,12 @@ const authSweepNo = ["rg key ~", "rg key ~/.pi/agent/extensions", "grep -rl key 
   "rg -t ts key ~/.pi/agent", "grep -r --include='*.ts' key ~/.pi/agent", "grep -r --exclude=auth.json key ~/.pi/agent", "grep key ~/.pi/agent/settings.json"];
 for (const c of authSweepYes) assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep expected: ${c}`);
 for (const c of authSweepNo) assert.deepEqual(bashSweepRefs(c, "/", T), [], `no auth sweep expected: ${c}`);
+// a positive rg glob whitelists hidden entries even without --hidden
+assert.ok(bashSweepRefs("rg -g '*' key ~", "/", T).some((r) => r.includes("auth.json")), "rg -g '*' over ~ reaches auth.json");
+assert.ok(bashSweepRefs("rg -g '.env*' x", P).length > 0, "rg -g '.env*' reads .env without --hidden");
+assert.ok(bashSweepRefs("rg -g '*' x", P).length > 0, "rg -g '*' reads .env without --hidden");
+assert.deepEqual(bashSweepRefs("rg -g '*.ts' x", P), [], "rg -g '*.ts' does not reach .env");
+assert.deepEqual(bashSweepRefs("rg -g '!.env*' x", P), [], "negated glob only");
 rmSync(T, { recursive: true, force: true });
 
 asked2.length = 0;

@@ -514,10 +514,10 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
   const refs: string[] = [];
   const cwdsFor = cwdTracker(cwd, home);
   let cwds = [cwd];
-  const check = (tool: string, roots: string[]) => {
+  const check = (tool: string, roots: string[], include?: (name: string) => boolean) => {
     for (const dir of cwds) {
       for (const root of roots) {
-        const found = findEnvFile(resolveToolPath(root, dir, home));
+        const found = findEnvFile(resolveToolPath(root, dir, home), include);
         if (found) refs.push(`${tool} over ${root} (contains ${found})`);
       }
     }
@@ -564,8 +564,15 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
       const globs = p.values.filter(([o]) => o === "-g" || o === "--glob" || o === "--iglob").map(([, v]) => v);
       const types = p.values.filter(([o]) => o === "-t" || o === "--type").map(([, v]) => v);
       const authSearched = (globs.length === 0 || globs.some((g) => grepGlobFilter(g)("auth.json"))) && (types.length === 0 || types.includes("json"));
-      if (authSearched) checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), () => true, !hidden);
-      if (!hidden) return; // rg skips dotfiles (and so .env*) by default
+      // A positive glob whitelists matching hidden entries even without --hidden
+      // (`rg -g '*' x ~` reads ~/.pi/agent/auth.json, `rg -g '.env*' x` reads .env).
+      const positive = globs.filter((g) => !g.startsWith("!"));
+      if (authSearched) checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), () => true, !hidden && positive.length === 0);
+      if (!hidden) {
+        // rg skips dotfiles (and so .env*) by default, unless a positive glob whitelists them
+        if (positive.length > 0) check("rg -g", searchRoots(p), (n) => positive.some((g) => grepGlobFilter(g)(n)));
+        return;
+      }
       const excluded = p.values.some(([o, v]) => (o === "-g" || o === "--glob" || o === "--iglob") && v.startsWith("!") && globMatchesEnv(v.slice(1)));
       if (!excluded) check("rg --hidden", searchRoots(p));
       return;
