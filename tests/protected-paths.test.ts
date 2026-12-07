@@ -199,6 +199,14 @@ for (const c of ["cat ~/.pi/agent/[[:alpha:]]uth.json", "cat ~/.pi/agent/[[:lowe
 assert.deepEqual(bashSecretRefs("cat ~/.pi/agent/[[:digit:]]uth.json", "/", T), [], "[[:digit:]] cannot match auth.json");
 assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "[[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool POSIX glob: no narrowing");
 assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "![[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool negated POSIX glob: no narrowing");
+// symlinks count as their target (bash reads through them)
+for (const c of ["cd ~/agent-link && cat auth.json", "cat ~/agent-link/auth.json", "cat ~/agent-link/aut*", "cd ~/agent-link && cat aut?.json", "cd ~/agent-link && cat '[a]uth.json'"])
+  assert.ok(bashSecretRefs(c, "/", T).length > 0, `symlinked auth.json: ${c}`);
+assert.deepEqual(bashSecretRefs("cat ~/agent-link/settings.json", "/", T), [], "other file through the link");
+symlinkSync(join(P, ".env.local"), join(P, "envlink"));
+assert.ok(bashSecretRefs("cat envlink", P).length > 0, "link to .env.local");
+assert.deepEqual(bashSecretRefs("cat docs/notes.md", P), [], "plain file");
+rmSync(join(P, "envlink"));
 // search roots are expanded like bash does (braces incl. sequences, globs without dotfiles)
 for (const c of ["grep -r key ~/.pi/agen?", "grep -r key ~/.pi/{agent,agent}", "rg key ~/.pi/agen?", "rg key ~/.pi/{a..a}gent", "grep -r key ~/.p[i]/*", "rg key ~/.pi/ag*/"])
   assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep via expanded root: ${c}`);

@@ -104,6 +104,22 @@ export function resolveToolPath(raw: string, cwd: string, home: string = homedir
   return resolve(cwd, p);
 }
 
+/** realpath of `p`, or `p` itself when it cannot be resolved (missing). */
+function realOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+/** Glob path with its literal leading directories resolved through symlinks (`~/link/aut*`). */
+function realGlobPrefix(abs: string): string {
+  const parts = abs.split(sep);
+  const k = parts.findIndex((part) => /[*?[]/.test(part));
+  return k <= 0 ? abs : join(realOrSelf(parts.slice(0, k).join(sep) || sep), ...parts.slice(k));
+}
+
 /** pi's auth.json locations (default and relocated agent dir). */
 function authJsonPaths(home: string): string[] {
   return [...new Set([resolve(home, ".pi/agent/auth.json"), resolve(agentDir(home), "auth.json")])];
@@ -124,6 +140,7 @@ export function bashSecretRefs(command: string, cwd: string = process.cwd(), hom
   if (/\.pi\/agent\/auth\.json\b/.test(command)) refs.push(".pi/agent/auth.json");
   else if (process.env.PI_CODING_AGENT_DIR && command.includes(`${agentDir()}/auth.json`)) refs.push(`${agentDir()}/auth.json`);
   const auths = authJsonPaths(home);
+  const realAuths = auths.map(realOrSelf);
   // Skip words already reported by the raw-text match (`./.env` vs `.env`).
   const add = (word: string) => {
     if (!refs.some((r) => word === r || word.endsWith(`/${r}`))) refs.push(word);
@@ -155,9 +172,12 @@ export function bashSecretRefs(command: string, cwd: string = process.cwd(), hom
           const path = word.replace(/^\$(HOME\b|\{HOME\})/, home);
           for (const dir of cwds) {
             const abs = resolveToolPath(path, dir, home);
-            if (auths.includes(abs)) add(word);
+            // Symlinks count as their target (`cd ~/link-to-agent && cat auth.json`, a link to .env.local).
+            const real = realOrSelf(abs);
+            if (auths.includes(abs) || realAuths.includes(real)) add(word);
             // Any glob, quoted or not: a prompt on `ls '~/.pi/agent/*'` is cheap, a printed auth.json is not.
-            else if (globChar !== -1 && auths.some((a) => globRegex(abs).test(a))) add(word);
+            else if (globChar !== -1 && (auths.some((a) => globRegex(abs).test(a)) || realAuths.some((a) => globRegex(realGlobPrefix(abs)).test(a)))) add(word);
+            else if (real !== abs && isEnvFileName(basename(real))) add(word);
           }
         }
       }
@@ -481,13 +501,7 @@ export function grepToolSweepRef(input: { path?: unknown; glob?: unknown }, cwd:
  */
 function authJsonUnder(root: string, home: string, include: (name: string) => boolean, accept: (rel: string) => boolean = () => true): string | null {
   if (!include("auth.json")) return null;
-  const real = (p: string) => {
-    try {
-      return realpathSync(p);
-    } catch {
-      return p;
-    }
-  };
+  const real = realOrSelf;
   for (const auth of authJsonPaths(home)) {
     try {
       if (!statSync(auth).isFile()) continue;
