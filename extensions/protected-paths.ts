@@ -413,8 +413,11 @@ export function grepToolSweepRef(input: { path?: unknown; glob?: unknown }, cwd:
   return found ? `grep over ${raw}${glob ? ` with glob ${glob}` : ""} (contains ${found})` : null;
 }
 
-/** pi's auth.json below directory `root` (relative path, symlinks resolved on both sides), or null. */
-function authJsonUnder(root: string, home: string, include: (name: string) => boolean): string | null {
+/**
+ * pi's auth.json below directory `root` (relative path, symlinks resolved on both sides), or null.
+ * `accept` filters candidate relative paths (e.g. rg skipping dot dirs); rejected ones do not end the search.
+ */
+function authJsonUnder(root: string, home: string, include: (name: string) => boolean, accept: (rel: string) => boolean = () => true): string | null {
   if (!include("auth.json")) return null;
   const real = (p: string) => {
     try {
@@ -431,7 +434,7 @@ function authJsonUnder(root: string, home: string, include: (name: string) => bo
     }
     for (const [dir, file] of [[root, auth], [real(root), real(auth)]]) {
       const rel = relative(dir, file);
-      if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return rel;
+      if (rel && !rel.startsWith("..") && !isAbsolute(rel) && accept(rel)) return rel;
     }
   }
   return null;
@@ -537,8 +540,9 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
   const checkAuth = (tool: string, roots: string[], include: (name: string) => boolean, skipHidden: boolean) => {
     for (const dir of cwds) {
       for (const root of roots) {
-        const rel = authJsonUnder(resolveToolPath(root, dir, home), home, include);
-        if (rel && !(skipHidden && rel.split(sep).some((part) => part.startsWith(".")))) refs.push(`${tool} over ${root} (contains ${rel})`);
+        const visible = (rel: string) => !(skipHidden && rel.split(sep).some((part) => part.startsWith(".")));
+        const rel = authJsonUnder(resolveToolPath(root, dir, home), home, include, visible);
+        if (rel) refs.push(`${tool} over ${root} (contains ${rel})`);
       }
     }
   };

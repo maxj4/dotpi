@@ -190,6 +190,12 @@ const authSweepNo = ["rg key ~", "rg key ~/.pi/agent/extensions", "grep -rl key 
   "rg -t ts key ~/.pi/agent", "grep -r --include='*.ts' key ~/.pi/agent", "grep -r --exclude=auth.json key ~/.pi/agent", "grep key ~/.pi/agent/settings.json"];
 for (const c of authSweepYes) assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep expected: ${c}`);
 for (const c of authSweepNo) assert.deepEqual(bashSweepRefs(c, "/", T), [], `no auth sweep expected: ${c}`);
+// a hidden default auth.json must not mask a visible relocated one (rg without --hidden reads the latter)
+mkdirSync(join(T, "visible-agent")); writeFileSync(join(T, "visible-agent/auth.json"), "{}\n");
+process.env.PI_CODING_AGENT_DIR = join(T, "visible-agent");
+assert.ok(bashSweepRefs("rg key ~", "/", T).some((r) => r.includes(join("visible-agent", "auth.json"))), "relocated visible auth.json found past hidden default");
+delete process.env.PI_CODING_AGENT_DIR;
+rmSync(join(T, "visible-agent"), { recursive: true });
 // a positive rg glob whitelists hidden entries even without --hidden
 assert.ok(bashSweepRefs("rg -g '*' key ~", "/", T).some((r) => r.includes("auth.json")), "rg -g '*' over ~ reaches auth.json");
 assert.ok(bashSweepRefs("rg -g '.env*' x", P).length > 0, "rg -g '.env*' reads .env without --hidden");
