@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, symlinkSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ext, { classifyPath, bashSecretRefs, bashSweepRefs, parseEnvKeys, isEnvFileName } from "../extensions/protected-paths.ts";
+import ext, { classifyPath, bashSecretRefs, bashSweepRefs, parseEnvKeys, isEnvFileName, grepToolSweepRef, resolveToolPath } from "../extensions/protected-paths.ts";
 
 const H = "/home/user", W = "/home/user/projects/shop";
 const cases: [string, any][] = [
@@ -31,6 +31,39 @@ const bash: [string, number][] = [
   ["rg -g '!.env*' x", 0], ["ls *.ts", 0], ["cat .env.ex*", 0], ["echo '.env*'", 0],
 ];
 for (const [c, n] of bash) assert.equal(bashSecretRefs(c).length, n, c);
+
+// lexed tokens: quoting, escapes, braces, literal cd, globs over the agent dir (audit finding 2)
+const tokenYes = [
+  "cat ~/.pi/agent/aut*", "jq . ~/.pi/agent/*.json", "cd ~/.pi/agent && cat auth.json", "cd ~/.pi && cat agent/auth.json",
+  "cat .e''nv", "cat \\.env", "cat {.env,}", "cat .env{,}", 'cat "$HOME"/.pi/agent/a*', "cat ~/.pi/*/auth.json",
+  "cat ~/.pi/agent/{auth,x}.json", "cd ~/.pi/agent; cat < auth.json", "cd ~/.pi/agent && cat *", `cat '${H}/.pi/agent/'*`,
+  'bash -c "cd ~/.pi/agent && cat auth.json"', "cd ~/.pi/agent || exit; cat auth.json",
+];
+const tokenNo = [
+  "cat ~/.pi/agent/settings.json", "ls ~/.pi/agent", "cd ~/.pi/agent && cat settings.json", "cat auth.json",
+  "jq '{a,b}' x.json", "echo {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}", "cat {src,docs}/*.md", "cd src && cat *.ts",
+];
+for (const c of tokenYes) assert.ok(bashSecretRefs(c, W, H).length > 0, `secret ref expected: ${c}`);
+for (const c of tokenNo) assert.deepEqual(bashSecretRefs(c, W, H), [], `no secret ref expected: ${c}`);
+assert.deepEqual(bashSecretRefs("cat ~/.pi/agent/auth.json", W, H), [".pi/agent/auth.json"]); // no duplicate refs
+// review fixes: nested braces, empty alternatives past the old 64 cap, eval moving the shell
+for (const c of ["cat {x,{.env,y}}", "cat {,}{,}{,}{,}{,}{,}{.env,}", 'eval "cd ~/.pi/agent" && cat auth.json', "eval cd ~/.pi/agent && cat auth.json"])
+  assert.ok(bashSecretRefs(c, W, H).length > 0, `secret ref expected: ${c}`);
+for (const c of ["{ echo a; echo b; } > out", "f() { cat x; }", "git show HEAD@{1}", "echo {", 'bash -c "cd /tmp" && cat auth.json'])
+  assert.deepEqual(bashSecretRefs(c, W, H), [], `no secret ref expected: ${c}`);
+// globs and braces after a quoted part are still active (`"".env*`); fully quoted ones are not
+for (const c of ['cat "".env*', "cat '.e'nv*", 'cat ""{.env,x}', "cat ''.env.l*"]) assert.ok(bashSecretRefs(c, W, H).length > 0, `secret ref expected: ${c}`);
+for (const c of ["find . -name '.env*'", "grep -r --exclude='.env*' x .", "echo x'{.env,y}'", 'ls "src/"*.ts'])
+  assert.deepEqual(bashSecretRefs(c, W, H), [], `no secret ref expected: ${c}`);
+// more than 1024 brace alternatives: counted, and fast (the old expander overflowed the stack at 18 groups)
+const t0 = Date.now();
+assert.match(bashSecretRefs(`echo ${"{a,b}".repeat(11)}`, W, H)[0], /too many brace alternatives/);
+assert.match(bashSecretRefs(`echo ${"{a,b}".repeat(40)}`, W, H)[0], /too many brace alternatives/);
+assert.deepEqual(bashSecretRefs(`echo ${"{,}".repeat(40)}x`, W, H), []);
+assert.ok(Date.now() - t0 < 1000, "brace expansion must stay bounded");
+// tool paths resolve like pi's resolveToCwd (file:// URLs, unicode spaces)
+assert.equal(resolveToolPath(`file://${H}/.pi/agent/auth.json`, W, H), `${H}/.pi/agent/auth.json`);
+assert.equal(resolveToolPath("my\u00A0dir", W, H), `${W}/my dir`);
 
 assert.deepEqual(parseEnvKeys("# c\nA=1\nexport B='x y'\nC=\nD=\"\"\n\nbad line\n"), [
   { key: "A", set: true }, { key: "B", set: true }, { key: "C", set: false }, { key: "D", set: false } ]);
@@ -120,6 +153,67 @@ assert.equal(await h2.tool_call(ev("bash", { command: "grep -rn x src" }), headl
 answers2 = ["No, block it"]; assert.equal((await h2.tool_call(ev("bash", { command: "grep -rn x ." }), tui2)).block, true);
 assert.ok(asked2.at(-1)?.includes(".env.local") && !asked2.at(-1)?.includes("X=1"));
 answers2 = ["Yes, run it"]; assert.equal(await h2.tool_call(ev("bash", { command: "grep -rn x ." }), tui2), undefined);
+
+// --- grep tool over a directory (pi runs rg --hidden) ---
+const grepYes: any[] = [
+  { pattern: "x" }, { pattern: "x", path: "." }, { pattern: "x", path: "" }, { pattern: "x", path: P }, { pattern: "x", path: "apps" },
+  { pattern: "x", glob: ".env*" }, { pattern: "x", glob: "*" }, { pattern: "x", glob: "apps/**/.env" }, { pattern: "x", glob: "*.{ts,env}" },
+  { pattern: "x", glob: "!*.tsx" }, { pattern: "x", glob: "!src/.env*" }, { pattern: "x", glob: "{bad" },
+];
+const grepNo: any[] = [
+  { pattern: "x", path: "src" }, { pattern: "x", path: "apps/web/src" }, { pattern: "x", path: "src/app/page.tsx" }, { pattern: "x", path: "missing" },
+  { pattern: "x", glob: "*.tsx" }, { pattern: "x", glob: "src/**/*.{ts,tsx}" }, { pattern: "x", glob: "!.env*" }, { pattern: "x", glob: "!**/.env*" },
+  { pattern: "x", glob: "apps" }, { pattern: "x", glob: ".env.production" }, { pattern: "x", path: "node_modules/pkg", glob: "*.md" },
+];
+for (const i of grepYes) assert.ok(grepToolSweepRef(i, P), `grep sweep expected: ${JSON.stringify(i)}`);
+for (const i of grepNo) assert.equal(grepToolSweepRef(i, P), null, `no grep sweep expected: ${JSON.stringify(i)}`);
+assert.equal(grepToolSweepRef({ glob: ".env.local" }, P), "grep over . with glob .env.local (contains .env.local)");
+// review fixes: rg escapes and nested braces, file:// paths, huge brace globs, deep trees
+for (const i of [{ glob: "\\.env*" }, { glob: "{x,{.env,y}}" }, { glob: "{a,b}".repeat(40) }, { path: `file://${P}` }, { path: `file://${P}/apps` }])
+  assert.ok(grepToolSweepRef(i, P), `grep sweep expected: ${JSON.stringify(i)}`);
+const D = mkdtempSync(join(tmpdir(), "pp-deep-")); mkdirSync(join(D, "a/b/c/d/e/f/g/h/i/j/k"), { recursive: true });
+assert.equal(grepToolSweepRef({}, D), null); // depth > 8 used to report "(too large to check)"
+writeFileSync(join(D, "a/b/c/d/e/f/g/h/i/j/k/.env"), "X=1\n");
+assert.match(grepToolSweepRef({}, D) ?? "", /a\/b\/c\/d\/e\/f\/g\/h\/i\/j\/k\/\.env/);
+rmSync(D, { recursive: true, force: true });
+// pi's auth.json under the search root (also through a symlinked root)
+const T = mkdtempSync(join(tmpdir(), "pp-home-")); mkdirSync(join(T, ".pi/agent/extensions"), { recursive: true });
+writeFileSync(join(T, ".pi/agent/auth.json"), "{}\n"); symlinkSync(join(T, ".pi/agent"), join(T, "agent-link"));
+for (const path of ["~/.pi/agent", "~/.pi", "~", join(T, "agent-link")]) assert.match(grepToolSweepRef({ path }, "/", T) ?? "", /auth\.json/, path);
+assert.equal(grepToolSweepRef({ path: "~/.pi/agent", glob: "*.ts" }, "/", T), null);
+assert.equal(grepToolSweepRef({ path: "~/.pi/agent", glob: "!auth.json" }, "/", T), null);
+assert.equal(grepToolSweepRef({ path: "~/.pi/agent/extensions" }, "/", T), null);
+// bash recursive searches reaching auth.json (rg reads it without --hidden when the root is at/below ~/.pi)
+const authSweepYes = ["grep -r key ~/.pi/agent", "grep -rn key ~/.pi", "rg key ~/.pi/agent", "rg key ~/.pi", "rg --hidden key ~", "cd ~/.pi && grep -R key agent",
+  "rg -g '*.json' key ~/.pi/agent", "rg -t json key ~/.pi/agent", "grep -r --exclude='.env*' key ~/.pi/agent", `rg key ${join(T, "agent-link")}`];
+const authSweepNo = ["rg key ~", "rg key ~/.pi/agent/extensions", "grep -rl key ~/.pi/agent", "rg -g '*.ts' key ~/.pi/agent", "rg -g '!auth.json' key ~/.pi",
+  "rg -t ts key ~/.pi/agent", "grep -r --include='*.ts' key ~/.pi/agent", "grep -r --exclude=auth.json key ~/.pi/agent", "grep key ~/.pi/agent/settings.json"];
+for (const c of authSweepYes) assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep expected: ${c}`);
+for (const c of authSweepNo) assert.deepEqual(bashSweepRefs(c, "/", T), [], `no auth sweep expected: ${c}`);
+rmSync(T, { recursive: true, force: true });
+
+asked2.length = 0;
+assert.match((await h2.tool_call(ev("grep", { pattern: "x", path: "." }), headless2)).reason, /\.env\.local/);
+assert.equal((await h2.tool_call(ev("grep", { pattern: "x" }), headless2)).block, true);
+assert.equal((await h2.tool_call(ev("grep", { pattern: "x", glob: ".env*" }), headless2)).block, true);
+assert.ok(!(await h2.tool_call(ev("grep", { pattern: "x" }), headless2)).reason.includes("X=1"));
+assert.equal(await h2.tool_call(ev("grep", { pattern: "x", path: "src" }), headless2), undefined);
+assert.equal(await h2.tool_call(ev("grep", { pattern: "x", glob: "!.env*" }), headless2), undefined);
+assert.equal(asked2.length, 0);
+answers2 = ["No, block it"]; assert.equal((await h2.tool_call(ev("grep", { pattern: "x" }), tui2)).block, true);
+answers2 = [undefined]; assert.equal((await h2.tool_call(ev("grep", { pattern: "x" }), tui2)).block, true); // Esc
+answers2 = ["Yes, run it"]; assert.equal(await h2.tool_call(ev("grep", { pattern: "x", path: "." }), tui2), undefined);
+assert.equal(asked2.length, 3); assert.ok(asked2.every((t) => t.includes(".env.local") && !t.includes("X=1")));
+// single-file cases unchanged: secret file always blocked without asking, plain file allowed
+assert.equal((await h2.tool_call(ev("grep", { pattern: "x", path: ".env.local" }), tui2)).block, true);
+assert.equal((await h2.tool_call(ev("grep", { pattern: "x", path: "apps/web/.env", glob: "*.ts" }), tui2)).block, true);
+assert.equal(await h2.tool_call(ev("grep", { pattern: "x", path: "src/app/page.tsx" }), tui2), undefined);
+assert.equal(asked2.length, 3);
+// root without any .env* file: allowed with and without a path
+const C = mkdtempSync(join(tmpdir(), "pp-clean-")); mkdirSync(join(C, "src")); writeFileSync(join(C, "src/a.ts"), "x\n"); writeFileSync(join(C, ".env.example"), "X=\n");
+assert.equal(await h2.tool_call(ev("grep", { pattern: "x" }), { hasUI: false, cwd: C, ui: ui2 }), undefined);
+assert.equal(await h2.tool_call(ev("grep", { pattern: "x", path: C, glob: ".env*" }), headless2), undefined);
+rmSync(C, { recursive: true, force: true });
 rmSync(P, { recursive: true, force: true });
 
 console.log("protected-paths: all assertions passed");

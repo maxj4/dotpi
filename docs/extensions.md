@@ -59,7 +59,10 @@ analysis), but not the guard extension itself enabled.
 - Secret files (`.env`, `.env.local`, ... but not `.env.example`, pi's
   `auth.json`, private keys in `~/.ssh`, `~/.aws/credentials`, `.netrc`): `read`/`grep` are blocked, `write`/`edit` ask, bash commands that
   mention or glob them ask, recursive searches ask when a search root actually
-  contains a `.env*` file.
+  contains a `.env*` file or pi's `auth.json`.
+- The `grep` tool over a directory (or with no path) asks when the search root
+  contains a `.env*` file (gitignored ones too) or pi's `auth.json` that its `glob`
+  would include (blocked without UI); pass `glob: "!.env*"` to skip `.env*` files.
 - Tool `env_keys`: lists the variable names in a `.env` file and whether each is
   set, never the values.
 - Command: `/protected-paths`.

@@ -25,6 +25,8 @@ export interface Token {
   quoted: boolean;
   /** Index in `value` where the first quoted part starts, or -1. */
   quoteStart: number;
+  /** `[start, end)` ranges of `value` that came from '...' or "..." (empty quotes give empty ranges). */
+  quotedRanges?: [number, number][];
   /** True if the token contained $(...) / `...` / $VAR expansion. */
   expanded: boolean;
 }
@@ -218,6 +220,7 @@ interface LexState {
   value: string;
   quoted: boolean;
   quoteStart: number;
+  quotedRanges: [number, number][];
   expanded: boolean;
   hasToken: boolean;
   /** Current subshell depth. */
@@ -237,6 +240,7 @@ function atEnd(s: LexState): boolean {
 
 function append(s: LexState, text: string, opts?: { quoted?: boolean; expanded?: boolean }): void {
   if (opts?.quoted && s.quoteStart === -1) s.quoteStart = s.value.length;
+  if (opts?.quoted) s.quotedRanges.push([s.value.length, s.value.length + text.length]);
   s.value += text;
   s.quoted = s.quoted || opts?.quoted === true;
   s.expanded = s.expanded || opts?.expanded === true;
@@ -249,11 +253,12 @@ function endToken(s: LexState): void {
     s.seg.redirects.push({ op: s.pendingRedirect, target: s.value });
     s.pendingRedirect = null;
   } else {
-    s.seg.tokens.push({ value: s.value, quoted: s.quoted, quoteStart: s.quoteStart, expanded: s.expanded });
+    s.seg.tokens.push({ value: s.value, quoted: s.quoted, quoteStart: s.quoteStart, quotedRanges: s.quotedRanges, expanded: s.expanded });
   }
   s.value = "";
   s.quoted = false;
   s.quoteStart = -1;
+  s.quotedRanges = [];
   s.expanded = false;
   s.hasToken = false;
 }
@@ -422,6 +427,7 @@ export function lex(command: string): Segment[] {
     value: "",
     quoted: false,
     quoteStart: -1,
+    quotedRanges: [],
     expanded: false,
     hasToken: false,
     depth: 0,

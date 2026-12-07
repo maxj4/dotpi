@@ -11,14 +11,23 @@
  * Keeps secret files out of the conversation at the harness level instead of relying on the model:
  *
  *     - read / grep on a secret file      -> always blocked (use the env_keys tool instead)
+ *     - grep tool over a directory (or no path) containing a .env* file or pi's auth.json its `glob`
+ *       lets through
+ *       -> asks (blocked without UI); pi's grep runs rg --hidden. Gitignored .env files count too.
  *     - write / edit on a secret file     -> asks for confirmation (blocked without UI)
- *     - bash mentioning a .env file or pi's auth.json -> asks for confirmation (blocked without UI)
+ *     - bash mentioning a .env file or pi's auth.json -> asks for confirmation (blocked without UI);
+ *       tokens are matched after quote/escape removal and simple brace expansion, relative to
+ *       every dir a literal `cd` may have moved to; any glob that could match auth.json counts
  *     - bash with an unquoted glob matching .env files (`cat .env*`, `head .*`) -> asks
  *     - bash recursive searches that would read .env content -> asks, but only if a search root
  *       actually contains a .env* file (bounded walk, skips node_modules/.git/build dirs):
  *       grep -r/-R/--recursive, rg --hidden/-./-uu, git grep --no-index / --untracked
  *       --no-exclude-standard. Exempt: list/count/quiet modes (-l, -L, -c, -q, rg --files) and an
  *       explicit exclusion (`--exclude=.env*`, `-g '!.env*'`).
+ *     - bash recursive searches over a dir containing pi's auth.json (`grep -r x ~/.pi/agent`,
+ *       `rg x ~/.pi`; rg without --hidden too, unless a dot dir below the root hides it) -> asks.
+ *       Exempt: list/count/quiet modes and filters that leave it out (`-g '*.ts'`, `-t ts`,
+ *       `--include=*.ts`, `--exclude=auth.json`).
  *
  * Tool:
  *   env_keys - lists the variable names in a .env file and whether each is set, never the values.
@@ -38,7 +47,8 @@
 
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { effectiveArgv } from "./dangerous-command-guard/analysis.ts";
 import { lex, type Segment, type Token } from "./dangerous-command-guard/lexer.ts";
@@ -73,16 +83,39 @@ export function classifyPath(absPath: string, home: string = homedir()): PathCla
   return isSecretPath(absPath, home) ? "secret" : undefined;
 }
 
-/** Resolve a tool path argument the way the built-in tools do (leading @, ~, relative to cwd). */
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+/**
+ * Resolve a tool path argument the way the built-in tools do (pi's utils/paths.ts: unicode
+ * spaces -> space, leading @, ~, file:// URLs, relative to cwd).
+ */
 export function resolveToolPath(raw: string, cwd: string, home: string = homedir()): string {
-  let p = raw.startsWith("@") ? raw.slice(1) : raw;
+  let p = raw.replace(UNICODE_SPACES, " ");
+  if (p.startsWith("@")) p = p.slice(1);
   if (p === "~") p = home;
   else if (p.startsWith("~/")) p = resolve(home, p.slice(2));
+  else if (p.startsWith("file://")) {
+    try {
+      p = fileURLToPath(p);
+    } catch {
+      // pi's own fileURLToPath throws too, so the tool call fails before reading anything.
+    }
+  }
   return resolve(cwd, p);
 }
 
-/** Secret file references in a bash command: .env files and pi's auth.json. */
-export function bashSecretRefs(command: string): string[] {
+/** pi's auth.json locations (default and relocated agent dir). */
+function authJsonPaths(home: string): string[] {
+  return [...new Set([resolve(home, ".pi/agent/auth.json"), resolve(agentDir(home), "auth.json")])];
+}
+
+/**
+ * Secret file references in a bash command: .env files and pi's auth.json. Raw-text matches plus
+ * lexed tokens (quotes/escapes removed, simple braces expanded) resolved against every directory a
+ * literal `cd` may have moved to; unquoted globs count when they could expand to a .env file, and
+ * any glob counts when it could match auth.json.
+ */
+export function bashSecretRefs(command: string, cwd: string = process.cwd(), home: string = homedir()): string[] {
   const refs: string[] = [];
   const envToken = /(?:^|[\s"'`=(<>:/])(\.env(?:\.[A-Za-z0-9_.-]+)?)(?=$|[\s"'`;|&)<>])/g;
   for (const match of command.matchAll(envToken)) {
@@ -90,9 +123,45 @@ export function bashSecretRefs(command: string): string[] {
   }
   if (/\.pi\/agent\/auth\.json\b/.test(command)) refs.push(".pi/agent/auth.json");
   else if (process.env.PI_CODING_AGENT_DIR && command.includes(`${agentDir()}/auth.json`)) refs.push(`${agentDir()}/auth.json`);
-  // Unquoted globs that the shell would expand to .env files (`cat .env*`, `head apps/*/.e*`).
-  forEachSegment(command, (argv) => {
-    for (const t of argv) if (!t.quoted && isEnvGlob(t.value)) refs.push(t.value);
+  const auths = authJsonPaths(home);
+  // Skip words already reported by the raw-text match (`./.env` vs `.env`).
+  const add = (word: string) => {
+    if (!refs.some((r) => word === r || word.endsWith(`/${r}`))) refs.push(word);
+  };
+  const cwdsFor = cwdTracker(cwd, home);
+  forEachSegment(command, (argv, seg, depth) => {
+    const cwds = cwdsFor(argv, seg, depth);
+    const words: Token[] = [...seg.tokens, ...seg.redirects.map((r) => ({ value: r.target, quoted: false, quoteStart: -1, expanded: false }))];
+    for (const t of words) {
+      // Shell syntax (braces, globs) only acts outside quotes, also after them (`"".env*`).
+      // Without ranges, everything from the first quote on counts as quoted.
+      const ranges = t.quotedRanges ?? (t.quoteStart === -1 ? [] : [[t.quoteStart, Infinity]]);
+      const active = (re: RegExp) => [...t.value.matchAll(re)].some((m) => !ranges.some(([a, b]) => m.index >= a && m.index < b));
+      const globActive = active(/[*?[]/g);
+      const alts = active(/\{/g) ? expandBraces(t.value) : [t.value];
+      if (!alts) {
+        // `{,}{,}...{.env,}`: too many alternatives to check one by one, so it counts.
+        add(`${t.value} (too many brace alternatives to check)`);
+        continue;
+      }
+      for (const alt of alts) {
+        const eq = alt.indexOf("=");
+        for (const word of eq > 0 ? [alt, alt.slice(eq + 1)] : [alt]) {
+          if (!word) continue;
+          const globChar = word.search(/[*?[]/);
+          if (globChar !== -1 && globActive) {
+            if (isEnvGlob(word)) add(word);
+          } else if (isEnvFileName(basename(word))) add(word);
+          const path = word.replace(/^\$(HOME\b|\{HOME\})/, home);
+          for (const dir of cwds) {
+            const abs = resolveToolPath(path, dir, home);
+            if (auths.includes(abs)) add(word);
+            // Any glob, quoted or not: a prompt on `ls '~/.pi/agent/*'` is cheap, a printed auth.json is not.
+            else if (globChar !== -1 && auths.some((a) => globRegex(abs).test(a))) add(word);
+          }
+        }
+      }
+    }
   });
   return [...new Set(refs)];
 }
@@ -134,28 +203,41 @@ function forEachSegment(command: string, visit: (argv: Token[], seg: Segment, de
  * (`cd repo && grep -r .` searches repo, not the session cwd). Returns, per visited segment,
  * every directory it may run in. Narrowing only holds while the top level is a plain `&&`
  * chain; after any other connector or subshell boundary every directory seen so far stays
- * possible, and nested code ($(...), sh -c, eval) gets all of them too. A cd target that
+ * possible, and nested code ($(...), sh -c, eval) gets all of them too; a literal cd inside
+ * nested code adds its target to that set. A cd target that
  * can't be resolved statically ($VAR, globs, `cd -`) leaves the candidates unchanged.
  */
 function cwdTracker(cwd: string, home: string): (argv: Token[], seg: Segment, depth: number) => string[] {
   const seen = new Set([cwd]);
   let possible = [cwd];
   let narrowing = true;
+  const cdTarget = (argv: Token[]): string | undefined => {
+    if (!argv.length || cmdName(argv[0]) !== "cd") return undefined;
+    const targets = argv.slice(1).filter((t) => t.value === "-" || !t.value.startsWith("-"));
+    const t = targets[0];
+    return targets.length === 0 ? "~" : targets.length === 1 && !t.expanded && t.value !== "-" && !/[*?[]/.test(t.value) ? t.value : undefined;
+  };
   return (argv, seg, depth) => {
-    if (depth > 0) return [...seen];
+    if (depth > 0) {
+      // Nested code: no ordering is known, so a literal cd there only widens the candidates,
+      // for later top-level segments too (`eval "cd dir" && cat f` really moves the shell).
+      const current = [...seen];
+      const raw = cdTarget(argv);
+      if (raw !== undefined) {
+        for (const c of current) seen.add(resolveToolPath(raw, c, home));
+        narrowing = false;
+      }
+      return current;
+    }
     if (seg.connector !== null && seg.connector !== "&&") narrowing = false;
     if (seg.depth !== 0) narrowing = false;
     if (!narrowing) possible = [...seen];
     const current = possible;
-    if (argv.length && cmdName(argv[0]) === "cd") {
-      const targets = argv.slice(1).filter((t) => t.value === "-" || !t.value.startsWith("-"));
-      const t = targets[0];
-      const raw = targets.length === 0 ? "~" : targets.length === 1 && !t.expanded && t.value !== "-" && !/[*?[]/.test(t.value) ? t.value : undefined;
-      if (raw !== undefined) {
-        const next = current.map((c) => resolveToolPath(raw, c, home));
-        for (const p of next) seen.add(p);
-        possible = narrowing ? next : [...seen];
-      }
+    const raw = cdTarget(argv);
+    if (raw !== undefined) {
+      const next = current.map((c) => resolveToolPath(raw, c, home));
+      for (const p of next) seen.add(p);
+      possible = narrowing ? next : [...seen];
     }
     return current;
   };
@@ -198,20 +280,22 @@ const WALK_SKIP = new Set([
   "dist", "build", "out", "coverage", "target", ".venv", "venv", "__pycache__",
 ]);
 const WALK_MAX_DIRS = 3000;
-const WALK_MAX_DEPTH = 8;
+// Depth adds no cost beyond WALK_MAX_DIRS (symlinked dirs are not followed); a low cap made
+// every grep-tool call prompt in repos with deep source trees (Next.js routes, Rust crates).
+const WALK_MAX_DEPTH = 32;
 
 /**
  * First .env* file under `root` (relative path), or "(too large to check)" when the bounded walk
- * gives up, or null. Root may be a file.
+ * gives up, or null. Root may be a file. `include` narrows which .env file names count.
  */
-export function findEnvFile(root: string): string | null {
+export function findEnvFile(root: string, include: (name: string) => boolean = () => true): string | null {
   let st;
   try {
     st = statSync(root);
   } catch {
     return null;
   }
-  if (!st.isDirectory()) return isEnvFileName(basename(root)) ? basename(root) : null;
+  if (!st.isDirectory()) return isEnvFileName(basename(root)) && include(basename(root)) ? basename(root) : null;
   const queue: [string, number][] = [[root, 0]];
   let seen = 0;
   while (queue.length) {
@@ -225,11 +309,129 @@ export function findEnvFile(root: string): string | null {
     }
     for (const e of entries) {
       const p = resolve(dir, e.name);
-      if (e.isFile() && isEnvFileName(e.name)) return relative(root, p) || e.name;
+      if (e.isFile() && isEnvFileName(e.name) && include(e.name)) return relative(root, p) || e.name;
       if (e.isDirectory() && !WALK_SKIP.has(e.name)) {
         if (depth + 1 > WALK_MAX_DEPTH) return "(too large to check)";
         queue.push([p, depth + 1]);
       }
+    }
+  }
+  return null;
+}
+
+const BRACE_MAX = 1024;
+
+/**
+ * Brace expansion (`*.{ts,tsx}`, nested groups too), deduplicated. A one-item group (`{a}`)
+ * expands like rg does (bash keeps it literal; wider is fine here); an unmatched brace stays
+ * literal. Returns null when the result would exceed `max` alternatives; the work stays
+ * bounded by `max` (left-to-right product, aborted early).
+ */
+function expandBraces(s: string, max: number = BRACE_MAX): string[] | null {
+  let acc = new Set([""]);
+  let lit = "";
+  for (let i = 0; i < s.length; i += 1) {
+    if (s[i] !== "{") {
+      lit += s[i];
+      continue;
+    }
+    const bounds = [i];
+    let depth = 0;
+    let close = -1;
+    for (let j = i; j < s.length && close === -1; j += 1) {
+      if (s[j] === "{") depth += 1;
+      else if (s[j] === "}" && --depth === 0) close = j;
+      else if (s[j] === "," && depth === 1) bounds.push(j);
+    }
+    if (close === -1) {
+      lit += s[i];
+      continue;
+    }
+    bounds.push(close);
+    const alts = new Set<string>();
+    for (let k = 0; k + 1 < bounds.length; k += 1) {
+      const sub = expandBraces(s.slice(bounds[k] + 1, bounds[k + 1]), max);
+      if (!sub) return null;
+      for (const a of sub) alts.add(a);
+    }
+    const next = new Set<string>();
+    for (const head of acc) {
+      for (const a of alts) {
+        next.add(head + lit + a);
+        if (next.size > max) return null;
+      }
+    }
+    acc = next;
+    lit = "";
+    i = close;
+  }
+  return [...acc].map((head) => head + lit);
+}
+
+/**
+ * File-name filter at least as wide as the files a grep-tool `glob` lets rg search.
+ * Positive globs are matched on their last path part (a dir-only glob like `apps` matches no
+ * file); a negated glob only narrows when it is not path-scoped (`!.env*`, `!**\/.env*`).
+ * Anything unparseable (unbalanced braces, backslash escapes, too many alternatives) matches
+ * every name.
+ */
+function grepGlobFilter(glob: string | undefined): (name: string) => boolean {
+  const all = () => true;
+  if (!glob) return all;
+  // rg reads `\.env*` as `.env*`; globRegex would not, so escapes get no narrowing at all.
+  if (glob.includes("\\") || glob.split("{").length !== glob.split("}").length) return all;
+  const negated = glob.startsWith("!");
+  const alts = expandBraces(glob.slice(negated ? 1 : 0).replace(/^(?:\.\/)+/, ""));
+  if (!alts) return all;
+  if (negated) {
+    const bodies = alts.map((a) => a.replace(/^\*\*\//, ""));
+    if (bodies.some((b) => b.includes("/"))) return all;
+    const res = bodies.map(globRegex);
+    return (name) => !res.some((r) => r.test(name));
+  }
+  const res = alts.map((a) => globRegex(a.split("/").at(-1) || "**"));
+  return (name) => res.some((r) => r.test(name));
+}
+
+/**
+ * grep tool (pi's rg --hidden) over a directory or the cwd: description of the .env* file or
+ * pi's auth.json it could read ("grep over . (contains apps/web/.env)"), or null. A file path is handled by
+ * classifyPath. Gitignored .env files count too (conservative: rg skips them only inside a
+ * git repo).
+ */
+export function grepToolSweepRef(input: { path?: unknown; glob?: unknown }, cwd: string, home: string = homedir()): string | null {
+  const raw = typeof input.path === "string" && input.path.length > 0 ? input.path : ".";
+  const glob = typeof input.glob === "string" && input.glob.length > 0 ? input.glob : undefined;
+  const root = resolveToolPath(raw, cwd, home);
+  try {
+    if (!statSync(root).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const include = grepGlobFilter(glob);
+  const found = authJsonUnder(root, home, include) ?? findEnvFile(root, include);
+  return found ? `grep over ${raw}${glob ? ` with glob ${glob}` : ""} (contains ${found})` : null;
+}
+
+/** pi's auth.json below directory `root` (relative path, symlinks resolved on both sides), or null. */
+function authJsonUnder(root: string, home: string, include: (name: string) => boolean): string | null {
+  if (!include("auth.json")) return null;
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  for (const auth of authJsonPaths(home)) {
+    try {
+      if (!statSync(auth).isFile()) continue;
+    } catch {
+      continue;
+    }
+    for (const [dir, file] of [[root, auth], [real(root), real(auth)]]) {
+      const rel = relative(dir, file);
+      if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return rel;
     }
   }
   return null;
@@ -320,6 +522,16 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
       }
     }
   };
+  // pi's auth.json below a search root. `skipHidden`: rg without --hidden does not descend into
+  // dot dirs below the root (`rg x ~` skips ~/.pi; `rg x ~/.pi/agent` still reads auth.json).
+  const checkAuth = (tool: string, roots: string[], include: (name: string) => boolean, skipHidden: boolean) => {
+    for (const dir of cwds) {
+      for (const root of roots) {
+        const rel = authJsonUnder(resolveToolPath(root, dir, home), home, include);
+        if (rel && !(skipHidden && rel.split(sep).some((part) => part.startsWith(".")))) refs.push(`${tool} over ${root} (contains ${rel})`);
+      }
+    }
+  };
 
   forEachSegment(command, (argv, seg, depth) => {
     cwds = cwdsFor(argv, seg, depth);
@@ -334,6 +546,10 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
         p.values.some(([o, v]) => (o === "-d" || o === "--directories") && v === "recurse");
       if (!recursive) return;
       if (p.shorts.some((f) => "lLcq".includes(f)) || ["--files-with-matches", "--files-without-match", "--count", "--quiet", "--silent"].some((o) => p.longs.has(o))) return;
+      const longValues = (opt: string) => args.filter((a) => a.startsWith(`${opt}=`)).map((a) => a.slice(opt.length + 1));
+      const includes = longValues("--include");
+      const authSearched = !longValues("--exclude").some((g) => globRegex(g).test("auth.json")) && (includes.length === 0 || includes.some((g) => globRegex(g).test("auth.json")));
+      if (authSearched) checkAuth(`${name} -r`, searchRoots(p), () => true, false);
       const excluded = p.values.some(([o, v]) => o === "--exclude" && globMatchesEnv(v));
       if (!excluded) check(`${name} -r`, searchRoots(p));
       return;
@@ -342,8 +558,14 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
     if (name === "rg") {
       const p = parseArgs(args, RG_SPEC);
       const hidden = p.longs.has("--hidden") || p.shorts.includes(".") || p.shorts.filter((f) => f === "u").length >= 2;
-      if (!hidden) return; // rg skips dotfiles (and so .env*) by default
       if (p.shorts.some((f) => "lcq".includes(f)) || ["--files", "--files-with-matches", "--files-without-match", "--count", "--count-matches", "--quiet"].some((o) => p.longs.has(o))) return;
+      // auth.json is no dotfile: an explicit root at or below the agent dir is read even without --hidden.
+      // Skipped only when every -g glob leaves it out or a -t type list has no json.
+      const globs = p.values.filter(([o]) => o === "-g" || o === "--glob" || o === "--iglob").map(([, v]) => v);
+      const types = p.values.filter(([o]) => o === "-t" || o === "--type").map(([, v]) => v);
+      const authSearched = (globs.length === 0 || globs.some((g) => grepGlobFilter(g)("auth.json"))) && (types.length === 0 || types.includes("json"));
+      if (authSearched) checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), () => true, !hidden);
+      if (!hidden) return; // rg skips dotfiles (and so .env*) by default
       const excluded = p.values.some(([o, v]) => (o === "-g" || o === "--glob" || o === "--iglob") && v.startsWith("!") && globMatchesEnv(v.slice(1)));
       if (!excluded) check("rg --hidden", searchRoots(p));
       return;
@@ -356,7 +578,10 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
       const rest = args.slice(i + 1);
       const noIndex = rest.includes("--no-index") && !rest.includes("--exclude-standard");
       const untrackedIgnored = rest.includes("--untracked") && rest.includes("--no-exclude-standard");
-      if (noIndex || untrackedIgnored) check("git grep", ["."]);
+      if (noIndex || untrackedIgnored) {
+        check("git grep", ["."]);
+        checkAuth("git grep", ["."], () => true, false);
+      }
     }
   });
   return [...new Set(refs)];
@@ -402,7 +627,7 @@ export default function (pi: ExtensionAPI) {
     // ── bash: secret files (mentions, globs, recursive sweeps) ──
     if (event.toolName === "bash") {
       const command = String((event.input as { command?: unknown }).command ?? "");
-      const refs = [...bashSecretRefs(command), ...bashSweepRefs(command, ctx.cwd)];
+      const refs = [...bashSecretRefs(command, ctx.cwd), ...bashSweepRefs(command, ctx.cwd)];
       if (refs.length === 0) return undefined;
       const shown = command.length > 300 ? `${command.slice(0, 297)}...` : command;
       if (!ctx.hasUI) {
@@ -423,10 +648,23 @@ export default function (pi: ExtensionAPI) {
     if (!isRead && !isWrite) return undefined;
 
     const rawPath = (event.input as { path?: unknown }).path;
-    if (typeof rawPath !== "string" || rawPath.length === 0) return undefined;
+    const hasPath = typeof rawPath === "string" && rawPath.length > 0;
+    const { abs, kind } = hasPath ? classify(rawPath, ctx.cwd) : { abs: ctx.cwd, kind: undefined };
 
-    const { abs, kind } = classify(rawPath, ctx.cwd);
-    if (!kind) return undefined;
+    // ── grep tool over a directory: asks if it would search a .env* file or auth.json ──
+    if (!kind && event.toolName === "grep") {
+      const ref = grepToolSweepRef(event.input as { path?: unknown; glob?: unknown }, ctx.cwd);
+      if (!ref) return undefined;
+      const hint = `Narrow the path or pass a glob that excludes the file (e.g. "!.env*"); use env_keys to check which variables are set.`;
+      if (!ctx.hasUI) return block(`Search would read a secret file: ${ref}; blocked because no UI is available for confirmation. ${hint}`);
+      const choice = await ctx.ui.select(
+        `🔑 grep would search a secret file: ${ref}\n\nMatching lines go into the conversation. Allow?`,
+        ["Yes, run it", "No, block it"],
+      );
+      if (choice !== "Yes, run it") return block(`Blocked by user: ${ref}. ${hint}`);
+      return undefined;
+    }
+    if (!kind || !hasPath) return undefined;
 
     // ── secret file, read: never ───────────────────────────────────────────
     if (isRead) {
@@ -487,9 +725,11 @@ export default function (pi: ExtensionAPI) {
           "Secret files: .env* (except .example/.sample/.template), ~/.pi/agent/auth.json,",
           "              ~/.ssh private keys, ~/.aws/credentials, .netrc",
           "  read / grep   -> blocked (use env_keys)",
+          "  grep tool over a dir containing .env* (gitignored too) or auth.json -> confirmation",
           "  write / edit  -> confirmation",
           "  bash mentioning .env* or auth.json, or a glob matching .env* -> confirmation",
           "  bash grep -r / rg --hidden / git grep --no-index over a dir containing .env* -> confirmation",
+          "  bash grep -r / rg over a dir containing auth.json -> confirmation",
         ].join("\n"),
         "info",
       );
