@@ -60,6 +60,9 @@ analysis), but not the guard extension itself enabled.
   `auth.json`, private keys in `~/.ssh`, `~/.aws/credentials`, `.netrc`): `read`/`grep` are blocked, `write`/`edit` ask, bash commands that
   mention or glob them ask, recursive searches ask when a search root actually
   contains a `.env*` file or pi's `auth.json`.
+  `grep -R` and `rg -L` also walk symlinked dirs and files; `grep -r` and plain
+  `rg` do not follow them. `$HOME` at the start of a search root is expanded;
+  other variables are not (pattern-based, not a sandbox).
 - The `grep` tool over a directory (or with no path) asks when the search root
   contains a `.env*` file (gitignored ones too) or pi's `auth.json` that its `glob`
   would include (blocked without UI); pass `glob: "!.env*"` to skip `.env*` files.

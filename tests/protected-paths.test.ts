@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, symlinkSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync as mkdtemp, writeFileSync, symlinkSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ext, { classifyPath, bashSecretRefs, bashSweepRefs, parseEnvKeys, isEnvFileName, grepToolSweepRef, resolveToolPath } from "../extensions/protected-paths.ts";
+
+// Every temp dir is removed on exit, also when an assertion aborts the run.
+const madeDirs: string[] = [];
+const mkdtempSync = (prefix: string) => { const dir = mkdtemp(prefix); madeDirs.push(dir); return dir; };
+process.on("exit", () => { for (const dir of madeDirs) rmSync(dir, { recursive: true, force: true }); });
 
 const H = "/home/user", W = "/home/user/projects/shop";
 const cases: [string, any][] = [

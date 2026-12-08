@@ -16,18 +16,23 @@
  *       -> asks (blocked without UI); pi's grep runs rg --hidden. Gitignored .env files count too.
  *     - write / edit on a secret file     -> asks for confirmation (blocked without UI)
  *     - bash mentioning a .env file or pi's auth.json -> asks for confirmation (blocked without UI);
- *       tokens are matched after quote/escape removal and simple brace expansion, relative to
+ *       tokens are matched after quote/escape removal and brace expansion (nested groups; in
+ *       grep/rg/git argv also bash's own rules and sequences like `{a..c}`), relative to
  *       every dir a literal `cd` may have moved to; any glob that could match auth.json counts
  *     - bash with an unquoted glob matching .env files (`cat .env*`, `head .*`) -> asks
  *     - bash recursive searches that would read .env content -> asks, but only if a search root
  *       actually contains a .env* file (bounded walk, skips node_modules/.git/build dirs):
  *       grep -r/-R/--recursive, rg --hidden/-./-uu, git grep --no-index / --untracked
  *       --no-exclude-standard. Exempt: list/count/quiet modes (-l, -L, -c, -q, rg --files) and an
- *       explicit exclusion (`--exclude=.env*`, `-g '!.env*'`).
+ *       explicit exclusion (`--exclude=.env*`, `-g '!.env*'`). A positive rg glob without --hidden
+ *       (`-g '*.ts'`) only checks .env files that glob lets through, so it skips the .env check.
  *     - bash recursive searches over a dir containing pi's auth.json (`grep -r x ~/.pi/agent`,
  *       `rg x ~/.pi`; rg without --hidden too, unless a dot dir below the root hides it) -> asks.
  *       Exempt: list/count/quiet modes and filters that leave it out (`-g '*.ts'`, `-t ts`,
- *       `--include=*.ts`, `--exclude=auth.json`).
+ *       `--include=*.ts`, `--exclude=auth.json`). Filters see the name grep/rg meet, which is the
+ *       target's name for a symlinked auth.json. `$HOME`/`${HOME}` at the start of a search root
+ *       expands; grep -R / rg -L also walk symlinked dirs and files met during the recursion
+ *       (grep -r and plain rg do not follow them).
  *
  * Tool:
  *   env_keys - lists the variable names in a .env file and whether each is set, never the values.
