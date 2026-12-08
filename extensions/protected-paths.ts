@@ -375,17 +375,21 @@ export function findEnvFile(root: string, include: (name: string) => boolean = (
 const BRACE_MAX = 1024;
 
 /**
- * Brace expansion (`*.{ts,tsx}`, nested groups too), deduplicated. A one-item group (`{a}`)
- * expands like rg does (bash keeps it literal; wider is fine here); an unmatched brace stays
+ * Brace expansion (`*.{ts,tsx}`, nested groups too), deduplicated unless `bash`. A one-item group (`{a}`)
+ * expands like rg does (bash keeps it literal; wider is fine here, see `bash`); an unmatched brace stays
  * literal. Returns null when the result would exceed `max` alternatives; the work stays
  * bounded by `max` (left-to-right product, aborted early). `sequences`: also expand bash
  * sequence expressions (`{a..c}`); off for rg globs, which read them literally.
+ * `bash`: expand exactly like bash does for an argv word: quoted/escaped characters (`literal`,
+ * indexed from the word start, `offset` being this substring's position) are no syntax, a group
+ * without a top-level comma that is no sequence stays literal, duplicates are kept in order.
  */
-function expandBraces(s: string, max: number = BRACE_MAX, sequences = false): string[] | null {
-  let acc = new Set([""]);
+function expandBraces(s: string, max: number = BRACE_MAX, sequences = false, bash?: { literal: (i: number) => boolean; offset: number }): string[] | null {
+  const quoted = (i: number) => bash !== undefined && bash.literal(bash.offset + i);
+  let acc = [""];
   let lit = "";
   for (let i = 0; i < s.length; i += 1) {
-    if (s[i] !== "{") {
+    if (s[i] !== "{" || quoted(i)) {
       lit += s[i];
       continue;
     }
@@ -393,6 +397,7 @@ function expandBraces(s: string, max: number = BRACE_MAX, sequences = false): st
     let depth = 0;
     let close = -1;
     for (let j = i; j < s.length && close === -1; j += 1) {
+      if (quoted(j)) continue;
       if (s[j] === "{") depth += 1;
       else if (s[j] === "}" && --depth === 0) close = j;
       else if (s[j] === "," && depth === 1) bounds.push(j);
@@ -402,29 +407,40 @@ function expandBraces(s: string, max: number = BRACE_MAX, sequences = false): st
       continue;
     }
     bounds.push(close);
-    const alts = new Set<string>();
-    const seq = sequences && bounds.length === 2 ? braceSequence(s.slice(i + 1, close), max) : undefined;
+    const alts: string[] = [];
+    // bash: any quoted character in the body makes it no sequence (`{1'..'3}` stays literal)
+    let bodyQuoted = false;
+    for (let k = i + 1; k < close && !bodyQuoted; k += 1) bodyQuoted = quoted(k);
+    const seq = sequences && bounds.length === 2 && !bodyQuoted ? braceSequence(s.slice(i + 1, close), max) : undefined;
     if (seq === null) return null;
-    if (seq) for (const a of seq) alts.add(a);
+    if (bash && bounds.length === 2 && !seq) {
+      lit += s[i]; // `{a}`: bash keeps the brace, inner groups still expand (`{a{b,c}}`)
+      continue;
+    }
+    if (seq) alts.push(...seq);
     else {
       for (let k = 0; k + 1 < bounds.length; k += 1) {
-        const sub = expandBraces(s.slice(bounds[k] + 1, bounds[k + 1]), max, sequences);
+        const sub = expandBraces(s.slice(bounds[k] + 1, bounds[k + 1]), max, sequences, bash && { literal: bash.literal, offset: bash.offset + bounds[k] + 1 });
         if (!sub) return null;
-        for (const a of sub) alts.add(a);
+        alts.push(...sub);
       }
     }
-    const next = new Set<string>();
+    const next: string[] = [];
+    const seen = new Set<string>();
     for (const head of acc) {
       for (const a of alts) {
-        next.add(head + lit + a);
-        if (next.size > max) return null;
+        const word = head + lit + a;
+        if (!bash && seen.has(word)) continue;
+        seen.add(word);
+        next.push(word);
+        if (next.length > max) return null;
       }
     }
     acc = next;
     lit = "";
     i = close;
   }
-  return [...acc].map((head) => head + lit);
+  return acc.map((head) => head + lit);
 }
 
 /**
@@ -650,11 +666,13 @@ function expandRoot(root: string, dir: string, home: string): string[] | null {
 function expandWords(tokens: Token[]): string[] | null {
   const out: string[] = [];
   for (const t of tokens) {
-    const ranges = t.quotedRanges ?? (t.quoteStart === -1 ? [] : [[t.quoteStart, Infinity]]);
-    const braced = [...t.value.matchAll(/\{/g)].some((m) => !ranges.some(([a, b]) => m.index >= a && m.index < b));
-    const alts = braced ? expandBraces(t.value, BRACE_MAX, true) : [t.value];
+    const ranges = [...(t.quotedRanges ?? (t.quoteStart === -1 ? [] : [[t.quoteStart, Infinity]])), ...(t.escapedRanges ?? [])];
+    const literal = (i: number) => ranges.some(([a, b]) => i >= a && i < b);
+    const braced = [...t.value.matchAll(/\{/g)].some((m) => !literal(m.index));
+    const alts = braced ? expandBraces(t.value, BRACE_MAX, true, { literal, offset: 0 }) : [t.value];
     if (!alts) return null;
-    out.push(...alts);
+    // bash drops unquoted words that expand to nothing (`{,x}` is just `x`); a word with quotes stays.
+    out.push(...(ranges.length ? alts : alts.filter((a) => a !== "")));
     if (out.length > BRACE_MAX) return null;
   }
   return out;

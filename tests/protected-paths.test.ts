@@ -282,6 +282,14 @@ assert.deepEqual(bashSweepRefs("grep -r --exclude='auth\\.json' key ~/.pi/agent"
   mkdirSync(join(P, "cfg{a,b}")); writeFileSync(join(P, "cfg{a,b}/.env.local"), "X=1\n");
   assert.ok(bashSweepRefs("grep -r x 'cfg{a,b}'", P).some((r) => r.includes(".env.local")), "quoted root is literal");
   assert.deepEqual(bashSweepRefs("grep -r x cfg{a,b}", P), [], "unquoted brace root expands (no such dirs)");
+  // escaped or partly quoted brace syntax keeps the word literal, as in bash
+  for (const c of ["grep -r x cfg\\{a,b\\}", "grep -r x cfg{a,'b}'", "grep -r x cfg{a','b}"])
+    assert.ok(bashSweepRefs(c, P).some((r) => r.includes(".env.local")), `literal brace root: ${c}`);
+  // bash keeps `{x}` literal, keeps duplicate words and drops empty ones
+  for (const c of ["grep -r --exclude={auth.json} key ~/.pi/agent", "grep -r --include {,auth.json} key ~/.pi/agent"])
+    assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `bash brace word: ${c}`);
+  assert.ok(bashSweepRefs("grep -r {.,.} docs", P).some((r) => r.includes(".env.local")), "duplicate brace word stays a root");
+  assert.deepEqual(bashSweepRefs("grep -r --exclude={auth.json,x} key ~/.pi/agent", "/", T), [], "brace group still expands into options");
 }
 // rg globs: a negated glob drops only the files it matches; the last matching glob decides
 {
