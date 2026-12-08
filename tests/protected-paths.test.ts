@@ -233,6 +233,10 @@ assert.ok(bashSweepRefs("grep -r x {src,apps}", P).length > 0, "brace roots");
 assert.deepEqual(bashSweepRefs("grep -r x src/* docs", P), [], "glob root without .env");
 assert.deepEqual(bashSweepRefs("grep -r x {src,docs}", P), [], "brace roots without .env");
 assert.ok(bashSweepRefs("grep -r x x{1..2000}", P).some((r) => r.includes("too many")), "too many roots count (brace words)");
+// the path cap spans all roots (bash makes x{1..300} 300 roots); repeated paths are walked once
+assert.ok(bashSweepRefs("grep -r x x{1..300}", P).some((r) => r.includes("too many")), "too many paths across roots");
+assert.deepEqual(bashSweepRefs("grep -r x {1..300}/../docs", P), [], "same root repeated counts once");
+assert.deepEqual(bashSweepRefs(`grep -r x ${"docs ".repeat(300)}`, P), [], "literal root repeated counts once");
 // bash sequence expressions (rg globs read them literally, so they stay off there)
 for (const c of ["cat .e{n..n}v.local", "cat .env.{j..m}ocal", "cat .env.{p..l..2}ocal", "cat .env{.local,{0..2}}", "cat .env.lo{b..d}al"])
   assert.ok(bashSecretRefs(c, P).length > 0, `bash sequence reaching .env: ${c}`);

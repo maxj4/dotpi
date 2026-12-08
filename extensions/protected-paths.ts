@@ -635,15 +635,15 @@ function expandRoot(root: string, dir: string, home: string): string[] | null {
   const alts = expandBraces(root, BRACE_MAX, true);
   if (!alts) return null;
   // A quoted root is no pattern (`'a{b,c}'` is that literal directory): check the word as is too.
-  const out: string[] = [resolveToolPath(root, dir, home)];
+  const out = new Set([resolveToolPath(root, dir, home)]);
   for (const alt of alts) {
     const abs = resolveToolPath(alt, dir, home);
     const paths = hasGlob(alt) ? expandPathGlob(abs) : [abs];
     if (!paths) return null;
-    out.push(...paths);
-    if (out.length > ROOT_PATHS_MAX) return null;
+    for (const p of paths) out.add(p);
+    if (out.size > ROOT_PATHS_MAX) return null;
   }
-  return out;
+  return [...out];
 }
 
 /** Words of `tokens` with unquoted braces (and sequences) expanded as bash does; null when too many. */
@@ -675,33 +675,41 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
   const refs: string[] = [];
   const cwdsFor = cwdTracker(cwd, home);
   let cwds = [cwd];
-  const check = (tool: string, roots: string[], include?: (name: string) => boolean) => {
+  // Paths per search root over every cwd, each path once (a brace word can yield ~BRACE_MAX roots,
+  // and each walk costs up to WALK_MAX_DIRS dirs); past ROOT_PATHS_MAX in total: a "too many" ref, none.
+  const rootPaths = (tool: string, roots: string[]): [string, string[]][] => {
+    const seen = new Set<string>();
+    const out: [string, string[]][] = [];
     for (const dir of cwds) {
       for (const root of roots) {
-        const paths = expandRoot(root, dir, home);
-        if (!paths) {
+        const paths = expandRoot(root, dir, home)?.filter((p) => !seen.has(p) && seen.add(p));
+        if (!paths || seen.size > ROOT_PATHS_MAX) {
           refs.push(`${tool} over ${root} (too many paths to check)`);
-          continue;
+          return [];
         }
-        const found = paths.map((path) => findEnvFile(path, include)).find((f) => f);
-        if (found) refs.push(`${tool} over ${root} (contains ${found})`);
+        out.push([root, paths]);
+      }
+    }
+    return out;
+  };
+  const check = (tool: string, roots: string[], include?: (name: string) => boolean) => {
+    for (const [root, paths] of rootPaths(tool, roots)) {
+      for (const path of paths) {
+        const found = findEnvFile(path, include);
+        if (found) {
+          refs.push(`${tool} over ${root} (contains ${found})`);
+          break;
+        }
       }
     }
   };
   // pi's auth.json below a search root. `skipHidden`: rg without --hidden does not descend into
   // dot dirs below the root (`rg x ~` skips ~/.pi; `rg x ~/.pi/agent` still reads auth.json).
   const checkAuth = (tool: string, roots: string[], include: (name: string) => boolean, skipHidden: boolean) => {
-    for (const dir of cwds) {
-      for (const root of roots) {
-        const visible = (rel: string) => !(skipHidden && rel.split(sep).some((part) => part.startsWith(".")));
-        const paths = expandRoot(root, dir, home);
-        if (!paths) {
-          refs.push(`${tool} over ${root} (too many paths to check)`);
-          continue;
-        }
-        const rel = paths.map((path) => authJsonUnder(path, home, include, visible)).find((r) => r);
-        if (rel) refs.push(`${tool} over ${root} (contains ${rel})`);
-      }
+    const visible = (rel: string) => !(skipHidden && rel.split(sep).some((part) => part.startsWith(".")));
+    for (const [root, paths] of rootPaths(tool, roots)) {
+      const rel = paths.map((path) => authJsonUnder(path, home, include, visible)).find((r) => r);
+      if (rel) refs.push(`${tool} over ${root} (contains ${rel})`);
     }
   };
 
