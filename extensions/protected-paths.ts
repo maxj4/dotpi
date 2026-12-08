@@ -340,8 +340,10 @@ const WALK_MAX_DEPTH = 32;
 /**
  * First .env* file under `root` (relative path), or "(too large to check)" when the bounded walk
  * gives up, or null. Root may be a file. `include` narrows which .env file names count.
+ * `follow`: symlinked dirs are walked too (grep -R, rg -L; each real dir once) and a symlinked file
+ * counts under its own or its target's name.
  */
-export function findEnvFile(root: string, include: (name: string) => boolean = () => true): string | null {
+export function findEnvFile(root: string, include: (name: string) => boolean = () => true, follow = false): string | null {
   let st;
   try {
     st = statSync(root);
@@ -350,6 +352,7 @@ export function findEnvFile(root: string, include: (name: string) => boolean = (
   }
   if (!st.isDirectory()) return isEnvFileName(basename(root)) && include(basename(root)) ? basename(root) : null;
   const queue: [string, number][] = [[root, 0]];
+  const visited = new Set<string>([realOrSelf(root)]);
   let seen = 0;
   while (queue.length) {
     const [dir, depth] = queue.shift() as [string, number];
@@ -362,8 +365,23 @@ export function findEnvFile(root: string, include: (name: string) => boolean = (
     }
     for (const e of entries) {
       const p = resolve(dir, e.name);
-      if (e.isFile() && isEnvFileName(e.name) && include(e.name)) return relative(root, p) || e.name;
-      if (e.isDirectory() && !WALK_SKIP.has(e.name)) {
+      let isFile = e.isFile();
+      let isDir = e.isDirectory();
+      let names = [e.name];
+      if (follow && e.isSymbolicLink()) {
+        try {
+          const st = statSync(p);
+          isFile = st.isFile();
+          isDir = st.isDirectory();
+        } catch {
+          continue; // dangling
+        }
+        if (isDir && visited.has(realOrSelf(p))) continue; // loop or already walked
+        if (isDir) visited.add(realOrSelf(p));
+        if (isFile) names = [e.name, basename(realOrSelf(p))];
+      }
+      if (isFile && names.some((n) => isEnvFileName(n)) && names.some((n) => include(n))) return relative(root, p) || e.name;
+      if (isDir && !WALK_SKIP.has(e.name)) {
         if (depth + 1 > WALK_MAX_DEPTH) return "(too large to check)";
         queue.push([p, depth + 1]);
       }
@@ -536,6 +554,56 @@ function authJsonUnder(root: string, home: string, include: (name: string) => bo
   return null;
 }
 
+/**
+ * Like authJsonUnder, but walks symlinked dirs and files too (grep -R, rg -L): pi's auth.json reachable
+ * from `root` through any chain of links (relative path), "(too large to check)" when the bounded walk
+ * gives up, or null. `include` sees the entry's name or its target's, `accept` the relative path.
+ */
+function authJsonFollowed(root: string, home: string, include: (name: string) => boolean, accept: (rel: string) => boolean): string | null {
+  const targets = new Set(authJsonPaths(home).filter((a) => { try { return statSync(a).isFile(); } catch { return false; } }).map(realOrSelf));
+  if (!targets.size) return null;
+  const queue: string[] = [root];
+  const visited = new Set<string>([realOrSelf(root)]);
+  let seen = 0;
+  while (queue.length) {
+    const dir = queue.shift() as string;
+    if (++seen > WALK_MAX_DIRS) return "(too large to check)";
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const p = resolve(dir, e.name);
+      let isFile = e.isFile();
+      let isDir = e.isDirectory();
+      if (e.isSymbolicLink()) {
+        try {
+          const st = statSync(p);
+          isFile = st.isFile();
+          isDir = st.isDirectory();
+        } catch {
+          continue;
+        }
+      }
+      if (isFile) {
+        // Only links and files named like a target can be one (no realpath per file).
+        if (!(e.isSymbolicLink() || [...targets].some((t) => basename(t) === e.name))) continue;
+        const real = realOrSelf(p);
+        const rel = relative(root, p);
+        if (targets.has(real) && (include(e.name) || include(basename(real))) && accept(rel)) return rel;
+      } else if (isDir && !WALK_SKIP.has(e.name)) {
+        const real = realOrSelf(p);
+        if (visited.has(real)) continue;
+        visited.add(real);
+        queue.push(p);
+      }
+    }
+  }
+  return null;
+}
+
 interface ArgSpec {
   /** Short options that take a value (`-e PATTERN`, `-A3`). */
   shortValue: string;
@@ -651,9 +719,11 @@ function expandRoot(root: string, dir: string, home: string): string[] | null {
   const alts = expandBraces(root, BRACE_MAX, true);
   if (!alts) return null;
   // A quoted root is no pattern (`'a{b,c}'` is that literal directory): check the word as is too.
-  const out = new Set([resolveToolPath(root, dir, home)]);
+  // `$HOME`/`${HOME}` at the start of a word expands as in bashSecretRefs (other variables are a known limit).
+  const withHome = (w: string) => w.replace(/^\$(HOME\b|\{HOME\})/, () => home);
+  const out = new Set([resolveToolPath(withHome(root), dir, home)]);
   for (const alt of alts) {
-    const abs = resolveToolPath(alt, dir, home);
+    const abs = resolveToolPath(withHome(alt), dir, home);
     const paths = hasGlob(alt) ? expandPathGlob(abs) : [abs];
     if (!paths) return null;
     for (const p of paths) out.add(p);
@@ -710,10 +780,10 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
     }
     return out;
   };
-  const check = (tool: string, roots: string[], include?: (name: string) => boolean) => {
+  const check = (tool: string, roots: string[], include?: (name: string) => boolean, follow = false) => {
     for (const [root, paths] of rootPaths(tool, roots)) {
       for (const path of paths) {
-        const found = findEnvFile(path, include);
+        const found = findEnvFile(path, include, follow);
         if (found) {
           refs.push(`${tool} over ${root} (contains ${found})`);
           break;
@@ -723,10 +793,10 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
   };
   // pi's auth.json below a search root. `skipHidden`: rg without --hidden does not descend into
   // dot dirs below the root (`rg x ~` skips ~/.pi; `rg x ~/.pi/agent` still reads auth.json).
-  const checkAuth = (tool: string, roots: string[], include: (name: string) => boolean, skipHidden: boolean) => {
+  const checkAuth = (tool: string, roots: string[], include: (name: string) => boolean, skipHidden: boolean, follow = false) => {
     const visible = (rel: string) => !(skipHidden && rel.split(sep).some((part) => part.startsWith(".")));
     for (const [root, paths] of rootPaths(tool, roots)) {
-      const rel = paths.map((path) => authJsonUnder(path, home, include, visible)).find((r) => r);
+      const rel = paths.map((path) => authJsonUnder(path, home, include, visible) ?? (follow ? authJsonFollowed(path, home, include, visible) : null)).find((r) => r);
       if (rel) refs.push(`${tool} over ${root} (contains ${rel})`);
     }
   };
@@ -752,8 +822,10 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
       if (p.shorts.some((f) => "lLcq".includes(f)) || ["--files-with-matches", "--files-without-match", "--count", "--quiet", "--silent"].some((o) => p.longs.has(o))) return;
       const filters = p.values.filter(([o]) => o === "--include" || o === "--exclude");
       const searched = (n: string) => grepFilterIncludes(n, filters);
-      checkAuth(`${name} -r`, searchRoots(p), searched, false);
-      check(`${name} -r`, searchRoots(p), searched);
+      // -R / --dereference-recursive follow symlinks met during the walk (-r only follows command-line ones).
+      const follow = p.shorts.includes("R") || p.longs.has("--dereference-recursive");
+      checkAuth(`${name} -r`, searchRoots(p), searched, false, follow);
+      check(`${name} -r`, searchRoots(p), searched, follow);
       return;
     }
 
@@ -788,9 +860,11 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
         globIncludes(n) && (jsonTyped || !n.endsWith(".json") || positive.some(({ g, ci }) => grepGlobFilter(g, ci)(n)));
       // A positive glob whitelists matching hidden entries even without --hidden
       // (`rg -g '*' x ~` reads ~/.pi/agent/auth.json, `rg -g '.env*' x` reads .env).
-      checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), authInclude, !hidden && positive.length === 0);
+      // -L/--follow follow symlinks met during the walk (the last of --follow/--no-follow wins).
+      const follow = args.findLastIndex((a) => a === "--follow" || /^-[^-]*L/.test(a)) > args.lastIndexOf("--no-follow");
+      checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), authInclude, !hidden && positive.length === 0, follow);
       // rg skips dotfiles (and so .env*) by default, unless a positive glob whitelists them
-      if (hidden || positive.length > 0) check(hidden ? "rg --hidden" : "rg -g", searchRoots(p), globIncludes);
+      if (hidden || positive.length > 0) check(hidden ? "rg --hidden" : "rg -g", searchRoots(p), globIncludes, follow);
       return;
     }
 

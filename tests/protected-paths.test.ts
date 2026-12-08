@@ -190,6 +190,26 @@ const authSweepNo = ["rg key ~", "rg key ~/.pi/agent/extensions", "grep -rl key 
   "rg -t ts key ~/.pi/agent", "grep -r --include='*.ts' key ~/.pi/agent", "grep -r --exclude=auth.json key ~/.pi/agent", "grep key ~/.pi/agent/settings.json"];
 for (const c of authSweepYes) assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `auth sweep expected: ${c}`);
 for (const c of authSweepNo) assert.deepEqual(bashSweepRefs(c, "/", T), [], `no auth sweep expected: ${c}`);
+// $HOME in a search root expands like in bashSecretRefs
+for (const c of ["grep -r key $HOME/.pi/agent", "grep -r key ${HOME}/.pi", 'grep -r key "$HOME/.pi/agent"', "rg key $HOME/.pi/agent", "rg --hidden key $HOME"])
+  assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `$HOME search root: ${c}`);
+for (const c of ["grep -r key $HOME/.pi/agent/extensions", "rg key $HOME", "grep -rl key $HOME/.pi/agent"]) assert.deepEqual(bashSweepRefs(c, "/", T), [], `no $HOME sweep expected: ${c}`);
+// recursion through symlinked dirs: grep -R, grep --dereference-recursive and rg -L/--follow read through them
+const F = mkdtempSync(join(tmpdir(), "pp-follow-")); mkdirSync(join(F, "ext")); mkdirSync(join(F, "proj/sub"), { recursive: true }); mkdirSync(join(F, "clean/x"), { recursive: true });
+writeFileSync(join(F, "ext/.env.local"), "X=1\n"); writeFileSync(join(F, "ext/real.txt"), "x\n"); writeFileSync(join(F, "clean/x/a.ts"), "x\n");
+symlinkSync(join(F, "ext"), join(F, "proj/link")); symlinkSync(join(T, ".pi/agent"), join(F, "proj/sub/agent"));
+mkdirSync(join(F, "loop")); symlinkSync(join(F, "loop"), join(F, "loop/self")); symlinkSync(join(F, "clean/x"), join(F, "loop/cl"));
+mkdirSync(join(F, "fl")); symlinkSync(join(F, "ext/.env.local"), join(F, "fl/notes.txt")); symlinkSync(join(T, ".pi/agent/auth.json"), join(F, "fl/keys.txt"));
+const followYes = ["grep -R x .", "grep --dereference-recursive x .", "rg -L --hidden x .", "rg --follow --hidden x ."];
+for (const c of followYes) assert.ok(bashSweepRefs(c, join(F, "proj"), T).some((r) => r.includes(".env.local")), `follow env: ${c}`);
+for (const c of ["grep -R x sub", "grep -R x sub/agent", "rg -L x sub", "rg --follow x ."]) assert.ok(bashSweepRefs(c, join(F, "proj"), T).some((r) => r.includes("auth.json")), `follow auth: ${c}`);
+for (const c of ["grep -R x .", "rg -L --hidden x ."]) assert.ok(bashSweepRefs(c, join(F, "fl"), T).some((r) => r.includes("notes.txt")), `symlinked file: ${c}`);
+assert.ok(bashSweepRefs("grep -R x .", join(F, "fl"), T).some((r) => r.includes("keys.txt")), "symlinked auth.json file");
+for (const c of ["grep -r x .", "rg --hidden x .", "rg x .", "grep -R --exclude='.env*' x link", "rg -L --no-follow --hidden x .", "rg -L -g '!.env*' --hidden x link", "grep -Rl x ."])
+  assert.deepEqual(bashSweepRefs(c, join(F, "proj"), T).filter((r) => r.includes(".env.local")), [], `no follow env expected: ${c}`);
+assert.deepEqual(bashSweepRefs("grep -r x .", join(F, "proj/sub"), T), [], "grep -r does not follow");
+for (const c of ["grep -R x .", "rg -L --hidden x .", "grep -R x loop"]) assert.deepEqual(bashSweepRefs(c, join(F, "loop"), T), [], `symlink loop, clean: ${c}`);
+rmSync(F, { recursive: true, force: true });
 // POSIX bracket classes: bash expands them; rg support varies by version, so rg/grep-tool globs with them never narrow
 for (const c of ["cat ~/.pi/agent/{a..c}uth.json", "cat ~/.pi/agent/auth.{i..k}son", "cat ~/.pi/agent/auth.{j..j..0}son"])
   assert.ok(bashSecretRefs(c, "/", T).length > 0, `bash sequence reaching auth.json: ${c}`);
