@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.1] - 2026-12-08
+
+Security hardening of `protected-paths`. Upgrading is recommended.
+
+- grep/rg searches are now checked like bash, GNU grep and rg evaluate them
+  (brace and glob expansion, quoted roots, `$HOME` roots, include/exclude and
+  rg glob rules) and ask before they can reach `.env*` or `auth.json`.
+- `grep -R` and `rg -L` follow symlinks during the check; credential lookups
+  resolve symlinks and check every candidate location.
+- Searches with more than 256 paths always ask. Some searches prompt more
+  often than strictly needed.
+- Known limits documented in `docs/extensions.md`: only `$HOME` is expanded in
+  search roots, and the guard is pattern-based, not a sandbox.
+- Added `SECURITY.md` for private vulnerability reporting.
+
 ## [0.1.0] - 2026-12-07
 
 First public release.
