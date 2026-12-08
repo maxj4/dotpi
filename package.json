@@ -1,6 +1,6 @@
 {
   "name": "@maxj4/dotpi",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Personal pi setup: safety guards, verify gate, handoff, review skills, prompt and theme.",
   "license": "MIT",
   "repository": {
