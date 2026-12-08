@@ -25,6 +25,10 @@ export interface Token {
   quoted: boolean;
   /** Index in `value` where the first quoted part starts, or -1. */
   quoteStart: number;
+  /** `[start, end)` ranges of `value` that came from '...' or "..." (empty quotes give empty ranges). */
+  quotedRanges?: [number, number][];
+  /** `[start, end)` ranges of `value` that came from a backslash escape outside quotes (`\{` gives `{`). */
+  escapedRanges?: [number, number][];
   /** True if the token contained $(...) / `...` / $VAR expansion. */
   expanded: boolean;
 }
@@ -218,6 +222,8 @@ interface LexState {
   value: string;
   quoted: boolean;
   quoteStart: number;
+  quotedRanges: [number, number][];
+  escapedRanges: [number, number][];
   expanded: boolean;
   hasToken: boolean;
   /** Current subshell depth. */
@@ -235,8 +241,10 @@ function atEnd(s: LexState): boolean {
   return s.i >= s.src.length;
 }
 
-function append(s: LexState, text: string, opts?: { quoted?: boolean; expanded?: boolean }): void {
+function append(s: LexState, text: string, opts?: { quoted?: boolean; escaped?: boolean; expanded?: boolean }): void {
   if (opts?.quoted && s.quoteStart === -1) s.quoteStart = s.value.length;
+  if (opts?.quoted) s.quotedRanges.push([s.value.length, s.value.length + text.length]);
+  if (opts?.escaped) s.escapedRanges.push([s.value.length, s.value.length + text.length]);
   s.value += text;
   s.quoted = s.quoted || opts?.quoted === true;
   s.expanded = s.expanded || opts?.expanded === true;
@@ -249,11 +257,13 @@ function endToken(s: LexState): void {
     s.seg.redirects.push({ op: s.pendingRedirect, target: s.value });
     s.pendingRedirect = null;
   } else {
-    s.seg.tokens.push({ value: s.value, quoted: s.quoted, quoteStart: s.quoteStart, expanded: s.expanded });
+    s.seg.tokens.push({ value: s.value, quoted: s.quoted, quoteStart: s.quoteStart, quotedRanges: s.quotedRanges, escapedRanges: s.escapedRanges, expanded: s.expanded });
   }
   s.value = "";
   s.quoted = false;
   s.quoteStart = -1;
+  s.quotedRanges = [];
+  s.escapedRanges = [];
   s.expanded = false;
   s.hasToken = false;
 }
@@ -290,7 +300,7 @@ const HANDLERS: CharHandler[] = [
         s.i += 2; // line continuation
         return;
       }
-      append(s, s.src[s.i + 1] ?? "");
+      append(s, s.src[s.i + 1] ?? "", { escaped: true });
       s.i += 2;
     },
   },
@@ -422,6 +432,8 @@ export function lex(command: string): Segment[] {
     value: "",
     quoted: false,
     quoteStart: -1,
+    quotedRanges: [],
+    escapedRanges: [],
     expanded: false,
     hasToken: false,
     depth: 0,
