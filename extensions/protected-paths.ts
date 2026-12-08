@@ -300,11 +300,12 @@ function bracketClass(glob: string, start: number): [string, number] | null {
   return null;
 }
 
-function globRegex(glob: string, ci = false): RegExp {
+function globRegex(glob: string, ci = false, escapes = false): RegExp {
   let re = "";
   for (let i = 0; i < glob.length; i += 1) {
     const c = glob[i];
-    if (c === "*") re += "[^/]*";
+    if (escapes && c === "\\" && i + 1 < glob.length) re += glob[++i].replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    else if (c === "*") re += "[^/]*";
     else if (c === "?") re += "[^/]";
     else if (c === "[") {
       const b = bracketClass(glob, i);
@@ -438,6 +439,8 @@ function braceSequence(body: string, max: number): string[] | null | undefined {
   const num = m[1] !== undefined;
   const from = num ? Number(m[1]) : m[3].charCodeAt(0);
   const to = num ? Number(m[2]) : m[4].charCodeAt(0);
+  // Beyond 2^53 `v += step` stops advancing; give up (callers treat null as "too many").
+  if (![step, from, to].every(Number.isSafeInteger)) return null;
   if (Math.floor(Math.abs(to - from) / step) + 1 > max) return null;
   const padded = num && (/^-?0\d/.test(m[1]) || /^-?0\d/.test(m[2]));
   const width = padded ? Math.max(m[1].length, m[2].length) : 0;
@@ -497,10 +500,10 @@ export function grepToolSweepRef(input: { path?: unknown; glob?: unknown }, cwd:
 
 /**
  * pi's auth.json below directory `root` (relative path, symlinks resolved on both sides), or null.
- * `accept` filters candidate relative paths (e.g. rg skipping dot dirs); rejected ones do not end the search.
+ * `include` filters the candidate's file name (the link target's when symlinks resolve), `accept` its relative path
+ * (e.g. rg skipping dot dirs); rejected ones do not end the search.
  */
 function authJsonUnder(root: string, home: string, include: (name: string) => boolean, accept: (rel: string) => boolean = () => true): string | null {
-  if (!include("auth.json")) return null;
   const real = realOrSelf;
   for (const auth of authJsonPaths(home)) {
     try {
@@ -510,7 +513,8 @@ function authJsonUnder(root: string, home: string, include: (name: string) => bo
     }
     for (const [dir, file] of [[root, auth], [real(root), real(auth)]]) {
       const rel = relative(dir, file);
-      if (rel && !rel.startsWith("..") && !isAbsolute(rel) && accept(rel)) return rel;
+      // The filters see the file name grep/rg meet on that path, which is the link target's for a resolved path.
+      if (rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) && include(basename(file)) && accept(rel)) return rel;
     }
   }
   return null;
@@ -570,12 +574,12 @@ const GREP_SPEC: ArgSpec = {
 };
 
 /**
- * GNU grep --include/--exclude (in command-line order): the last option matching `name` wins; a
+ * GNU grep --include/--exclude (in command-line order; `\.` escapes a character): the last option matching `name` wins; a
  * name no option matches is searched unless the first option is --include.
  */
 function grepFilterIncludes(name: string, filters: [string, string][]): boolean {
   let last: string | undefined;
-  for (const [o, g] of filters) if (globRegex(g).test(name)) last = o;
+  for (const [o, g] of filters) if (globRegex(g, false, true).test(name)) last = o;
   return last ? last === "--include" : filters[0]?.[0] !== "--include";
 }
 const RG_SPEC: ArgSpec = {
@@ -624,20 +628,34 @@ function expandPathGlob(pattern: string): string[] | null {
 }
 
 /**
- * Absolute paths bash hands a search tool for the root word `root` (braces incl. sequences, `~`,
- * globs), or null when there are too many to check. Quoting is not tracked: a quoted root is
- * expanded too (wider is fine here).
+ * Absolute paths bash may hand a search tool for the root word `root`: the word itself (quoted) and
+ * its expansion (braces incl. sequences, `~`, globs), or null when there are too many to check.
  */
 function expandRoot(root: string, dir: string, home: string): string[] | null {
   const alts = expandBraces(root, BRACE_MAX, true);
   if (!alts) return null;
-  const out: string[] = [];
+  // A quoted root is no pattern (`'a{b,c}'` is that literal directory): check the word as is too.
+  const out: string[] = [resolveToolPath(root, dir, home)];
   for (const alt of alts) {
     const abs = resolveToolPath(alt, dir, home);
     const paths = hasGlob(alt) ? expandPathGlob(abs) : [abs];
     if (!paths) return null;
     out.push(...paths);
     if (out.length > ROOT_PATHS_MAX) return null;
+  }
+  return out;
+}
+
+/** Words of `tokens` with unquoted braces (and sequences) expanded as bash does; null when too many. */
+function expandWords(tokens: Token[]): string[] | null {
+  const out: string[] = [];
+  for (const t of tokens) {
+    const ranges = t.quotedRanges ?? (t.quoteStart === -1 ? [] : [[t.quoteStart, Infinity]]);
+    const braced = [...t.value.matchAll(/\{/g)].some((m) => !ranges.some(([a, b]) => m.index >= a && m.index < b));
+    const alts = braced ? expandBraces(t.value, BRACE_MAX, true) : [t.value];
+    if (!alts) return null;
+    out.push(...alts);
+    if (out.length > BRACE_MAX) return null;
   }
   return out;
 }
@@ -690,7 +708,13 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
   forEachSegment(command, (argv, seg, depth) => {
     cwds = cwdsFor(argv, seg, depth);
     const name = cmdName(argv[0]);
-    const args = argv.slice(1).map((t) => t.value);
+    if (!["grep", "egrep", "fgrep", "rg", "git"].includes(name)) return;
+    // Unquoted braces expand before the tool parses its arguments (`--include=*.{json,ts}`, `{PATTERN,~/dir}`).
+    const args = expandWords(argv.slice(1));
+    if (!args) {
+      refs.push(`${name} (too many brace alternatives to check)`);
+      return;
+    }
 
     if (name === "grep" || name === "egrep" || name === "fgrep") {
       const p = parseArgs(args, GREP_SPEC);
@@ -702,7 +726,7 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
       if (p.shorts.some((f) => "lLcq".includes(f)) || ["--files-with-matches", "--files-without-match", "--count", "--quiet", "--silent"].some((o) => p.longs.has(o))) return;
       const filters = p.values.filter(([o]) => o === "--include" || o === "--exclude");
       const searched = (n: string) => grepFilterIncludes(n, filters);
-      if (searched("auth.json")) checkAuth(`${name} -r`, searchRoots(p), () => true, false);
+      checkAuth(`${name} -r`, searchRoots(p), searched, false);
       check(`${name} -r`, searchRoots(p), searched);
       return;
     }
@@ -719,24 +743,28 @@ export function bashSweepRefs(command: string, cwd: string, home: string = homed
         .filter(([o]) => o === "-g" || o === "--glob" || o === "--iglob")
         .map(([o, v]) => ({ g: v, ci: o === "--iglob" || globCi }));
       const types = p.values.filter(([o]) => o === "-t" || o === "--type").map(([, v]) => v);
-      const authGlobbed = globs.some(({ g, ci }) => grepGlobFilter(g, ci)("auth.json"));
-      // -t narrows only to built-in types without auth.json: `all`, --type-add/--type-clear redefinitions
-      // and a matching positive glob (globs override types) re-include it.
+      // rg: the last glob matching a name decides (`!` excludes); no match includes it unless a positive glob exists.
+      // A glob grepGlobFilter cannot read never excludes (positive: matches).
+      const positive = globs.filter(({ g }) => !g.startsWith("!"));
+      const globIncludes = (n: string) => {
+        let state: boolean | undefined;
+        for (const { g, ci } of globs) {
+          const keeps = grepGlobFilter(g, ci)(n);
+          if (g.startsWith("!") ? !keeps : keeps) state = !g.startsWith("!");
+        }
+        return state ?? positive.length === 0;
+      };
+      // -t narrows only to built-in types without json (checked for .json names; other names are not narrowed):
+      // `all`, --type-add/--type-clear redefinitions and a matching positive glob (globs override types) re-include it.
       const typesCustom = p.values.some(([o]) => o === "--type-add" || o === "--type-clear");
-      const typeAllows = types.length === 0 || typesCustom || types.includes("json") || types.includes("all") ||
-        globs.some(({ g, ci }) => !g.startsWith("!") && grepGlobFilter(g, ci)("auth.json"));
-      const authSearched = (globs.length === 0 || authGlobbed) && typeAllows;
+      const jsonTyped = types.length === 0 || typesCustom || types.includes("json") || types.includes("all");
+      const authInclude = (n: string) =>
+        globIncludes(n) && (jsonTyped || !n.endsWith(".json") || positive.some(({ g, ci }) => grepGlobFilter(g, ci)(n)));
       // A positive glob whitelists matching hidden entries even without --hidden
       // (`rg -g '*' x ~` reads ~/.pi/agent/auth.json, `rg -g '.env*' x` reads .env).
-      const positive = globs.filter(({ g }) => !g.startsWith("!"));
-      if (authSearched) checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), () => true, !hidden && positive.length === 0);
-      if (!hidden) {
-        // rg skips dotfiles (and so .env*) by default, unless a positive glob whitelists them
-        if (positive.length > 0) check("rg -g", searchRoots(p), (n) => positive.some(({ g, ci }) => grepGlobFilter(g, ci)(n)));
-        return;
-      }
-      const excluded = globs.some(({ g, ci }) => g.startsWith("!") && !g.includes("[:") && globMatchesEnv(g.slice(1), ci));
-      if (!excluded) check("rg --hidden", searchRoots(p));
+      checkAuth(hidden ? "rg --hidden" : "rg", searchRoots(p), authInclude, !hidden && positive.length === 0);
+      // rg skips dotfiles (and so .env*) by default, unless a positive glob whitelists them
+      if (hidden || positive.length > 0) check(hidden ? "rg --hidden" : "rg -g", searchRoots(p), globIncludes);
       return;
     }
 

@@ -232,7 +232,7 @@ assert.ok(bashSecretRefs("cat .e[[:alpha:]]v.local", P).length > 0, "bash POSIX 
 assert.ok(bashSweepRefs("grep -r x {src,apps}", P).length > 0, "brace roots");
 assert.deepEqual(bashSweepRefs("grep -r x src/* docs", P), [], "glob root without .env");
 assert.deepEqual(bashSweepRefs("grep -r x {src,docs}", P), [], "brace roots without .env");
-assert.ok(bashSweepRefs("grep -r x x{1..300}", P).some((r) => r.includes("too many")), "too many roots count");
+assert.ok(bashSweepRefs("grep -r x x{1..2000}", P).some((r) => r.includes("too many")), "too many roots count (brace words)");
 // bash sequence expressions (rg globs read them literally, so they stay off there)
 for (const c of ["cat .e{n..n}v.local", "cat .env.{j..m}ocal", "cat .env.{p..l..2}ocal", "cat .env{.local,{0..2}}", "cat .env.lo{b..d}al"])
   assert.ok(bashSecretRefs(c, P).length > 0, `bash sequence reaching .env: ${c}`);
@@ -262,6 +262,56 @@ for (const c of ["rg -t all key ~/.pi/agent", "rg --type-add 'creds:*.json' -t c
   assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `rg type auth sweep expected: ${c}`);
 for (const c of ["rg -t ts -g '*.md' key ~/.pi/agent", "rg -t ts -g '!*.md' key ~/.pi/agent", "rg -t js key ~/.pi/agent"])
   assert.deepEqual(bashSweepRefs(c, "/", T), [], `rg type excludes auth.json: ${c}`);
+// huge sequence endpoints (past 2^53 `v += step` stops advancing): give up instead of looping
+for (const c of ["echo {9007199254740992..9007199254740992}", "echo {1..9007199254740993}", "echo {1..5..9007199254740992}"])
+  assert.ok(bashSecretRefs(c, "/", T).some((r) => r.includes("too many")), `unsafe sequence endpoint: ${c}`);
+// grep --include/--exclude: brace words expand into separate options, `\.` escapes
+for (const c of ["grep -r --include=*.{json,ts} key ~/.pi/agent", "grep -r --include='auth\\.json' key ~/.pi/agent", "grep -r --exclude='other\\.json' key ~/.pi/agent"])
+  assert.ok(bashSweepRefs(c, "/", T).some((r) => r.includes("auth.json")), `grep include syntax: ${c}`);
+assert.deepEqual(bashSweepRefs("grep -r --exclude='auth\\.json' key ~/.pi/agent", "/", T), [], "escaped --exclude excludes auth.json");
+// brace words expand before grep parses them; a quoted root is that literal directory
+{
+  const E = mkdtempSync(join(tmpdir(), "pp-empty-"));
+  assert.ok(bashSweepRefs("grep -r {key,~/.pi/agent}", E, T).some((r) => r.includes("auth.json")), "brace word spans pattern and root");
+  assert.ok(bashSweepRefs("grep -r x {a,b}{1..2000}", E, T).some((r) => r.includes("too many")), "too many brace words");
+  rmSync(E, { recursive: true });
+  mkdirSync(join(P, "cfg{a,b}")); writeFileSync(join(P, "cfg{a,b}/.env.local"), "X=1\n");
+  assert.ok(bashSweepRefs("grep -r x 'cfg{a,b}'", P).some((r) => r.includes(".env.local")), "quoted root is literal");
+  assert.deepEqual(bashSweepRefs("grep -r x cfg{a,b}", P), [], "unquoted brace root expands (no such dirs)");
+}
+// rg globs: a negated glob drops only the files it matches; the last matching glob decides
+{
+  const Q = mkdtempSync(join(tmpdir(), "pp-rg-"));
+  for (const f of [".env.local", ".env.production"]) writeFileSync(join(Q, f), "X=1\n");
+  for (const c of ["rg --hidden --iglob '!.ENV.local' x .", "rg --hidden -g '!.env.local' -g '.env.local' x ."])
+    assert.ok(bashSweepRefs(c, Q).length > 0, `rg glob leaves an .env file: ${c}`);
+  for (const c of ["rg --hidden -g '!.env*' x .", "rg --hidden -g '!.env.local' -g '!.env.production' x .", "rg --hidden -g '.env.local' -g '!.env*' x .", "rg --hidden -g '*.ts' x ."])
+    assert.deepEqual(bashSweepRefs(c, Q), [], `rg glob excludes every .env file: ${c}`);
+  rmSync(Q, { recursive: true });
+}
+// auth.json as a symlink: filters apply to the name grep/rg meet, i.e. the link target's
+{
+  const L = mkdtempSync(join(tmpdir(), "pp-link-")); mkdirSync(join(L, ".pi/agent"), { recursive: true }); mkdirSync(join(L, "keys"));
+  writeFileSync(join(L, "keys/token.json"), "{}\n"); symlinkSync(join(L, "keys/token.json"), join(L, ".pi/agent/auth.json"));
+  const keys = join(L, "keys");
+  for (const c of [`grep -r --exclude=auth.json key ${keys}`, `rg -g '!auth.json' key ${keys}`])
+    assert.ok(bashSweepRefs(c, "/", L).some((r) => r.includes("token.json")), `alias name is filtered, not the target: ${c}`);
+  assert.ok(grepToolSweepRef({ path: keys, glob: "!auth.json" }, "/", L), "grep tool: !auth.json leaves token.json");
+  for (const c of [`grep -r --exclude=token.json key ${keys}`, `rg -g '!token.json' key ${keys}`])
+    assert.deepEqual(bashSweepRefs(c, "/", L), [], `target excluded: ${c}`);
+  assert.equal(grepToolSweepRef({ path: keys, glob: "!token.json" }, "/", L), null, "grep tool: !token.json");
+  rmSync(L, { recursive: true });
+}
+// agent dir whose name starts with two dots is not a parent path
+{
+  const D2 = mkdtempSync(join(tmpdir(), "pp-dots-")); mkdirSync(join(D2, "..agent"));
+  writeFileSync(join(D2, "..agent/auth.json"), "{}\n");
+  process.env.PI_CODING_AGENT_DIR = join(D2, "..agent");
+  assert.ok(bashSweepRefs(`grep -r key ${D2}`, "/", D2).some((r) => r.includes("..agent/auth.json")), "bash grep over dir holding ..agent");
+  assert.ok(grepToolSweepRef({ path: D2 }, "/", D2), "grep tool over dir holding ..agent");
+  delete process.env.PI_CODING_AGENT_DIR;
+  rmSync(D2, { recursive: true });
+}
 rmSync(T, { recursive: true, force: true });
 
 asked2.length = 0;
