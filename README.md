@@ -164,6 +164,8 @@ npm install && npm run typecheck && npm test
 The dev dependencies (pi's type definitions, TypeScript, esbuild) are only for
 these checks; pi installs git packages without them.
 
+Releases: see [docs/releasing.md](docs/releasing.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Some files are derived from pi's examples and from
