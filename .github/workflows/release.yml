@@ -1,0 +1,150 @@
+name: Release
+
+# Runs on every push to main. If the package.json version has no GitHub
+# release or isn't on npm yet, the publish job waits for approval
+# (environment "npm"), then publishes via npm trusted publishing (OIDC) and
+# creates the tag + GitHub release. Every step is skipped if already done, so
+# a failed run can simply be re-run. See docs/releasing.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.state.outputs.release }}
+      version: ${{ steps.state.outputs.version }}
+      sha: ${{ steps.state.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          name=$(node -p 'require("./package.json").name')
+          version=$(node -p 'require("./package.json").version')
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json version '$version' is not X.Y.Z"
+            exit 1
+          fi
+          tag="v$version"
+
+          # Release commit = last commit on main's first-parent line that changed
+          # the version line (the merge commit of the release PR, or the squashed
+          # commit). Publishing from it (not from HEAD) keeps later main commits
+          # out of the package when the workflow is started by a later push or by
+          # workflow_dispatch. --first-parent also diffs merges against parent 1.
+          sha=$(git log -1 --first-parent --format=%H -G'"version":' -- package.json)
+          if [[ "$(git show "$sha:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')" != "$version" ]]; then
+            echo "::error::could not find the commit that set version $version"
+            exit 1
+          fi
+
+          if tag_sha=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+            if [[ "$tag_sha" != "$sha" ]]; then
+              echo "::error::tag $tag points to $tag_sha, expected release commit $sha"
+              exit 1
+            fi
+          fi
+
+          release_exists=false
+          if gh release view "$tag" >/dev/null 2>&1; then release_exists=true; fi
+
+          npm_published=false
+          if out=$(npm view "$name@$version" version 2>&1); then
+            [[ -n "$out" ]] && npm_published=true
+          elif ! grep -q E404 <<<"$out"; then
+            echo "$out" >&2
+            echo "::error::npm view failed"
+            exit 1
+          fi
+
+          release=false
+          if [[ "$release_exists" == false || "$npm_published" == false ]]; then
+            release=true
+            # Fail early if the version was bumped without a CHANGELOG section.
+            git checkout -q "$sha" -- CHANGELOG.md
+            node --experimental-strip-types scripts/changelog-notes.ts "$version" > /dev/null
+          fi
+
+          echo "$name@$version: commit $sha, GitHub release exists: $release_exists, on npm: $npm_published -> release: $release"
+          {
+            echo "release=$release"
+            echo "version=$version"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: detect
+    if: needs.detect.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.detect.outputs.version }}
+      SHA: ${{ needs.detect.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+          persist-credentials: false
+      # No dependency cache in the publish job (cache poisoning).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm >= 11.5.1.
+      - run: npm install -g npm@11.21.3 && npm --version
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: npm publish
+        run: |
+          set -euo pipefail
+          name=$(node -p 'require("./package.json").name')
+          if [[ "$(node -p 'require("./package.json").version')" != "$VERSION" ]]; then
+            echo "::error::package.json version does not match $VERSION"
+            exit 1
+          fi
+          if out=$(npm view "$name@$VERSION" version 2>&1) && [[ -n "$out" ]]; then
+            echo "$name@$VERSION is already on npm, skipping"
+          elif [[ -n "$out" ]] && ! grep -q E404 <<<"$out"; then
+            echo "$out" >&2
+            echo "::error::npm view failed"
+            exit 1
+          else
+            npm publish
+          fi
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "GitHub release v$VERSION already exists, skipping"
+            exit 0
+          fi
+          node --experimental-strip-types scripts/changelog-notes.ts "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
