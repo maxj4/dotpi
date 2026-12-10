@@ -85,3 +85,5 @@ understanding.
 
 - `/skill:tdd` - the confirmed seams often fall straight out of a grilling session
 - `code-review` skill - the resolved decisions become the spec to review against
+- `prototype` skill - for questions talking can't settle ("how should this
+  look / feel?"): pause that branch, prototype it, then answer in one line
