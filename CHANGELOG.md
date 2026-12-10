@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- `grilling`: synced with upstream mattpocock/skills (finish fact-finding
+  before each round, a session is done only when every fact is looked up)
+  and can now be loaded by the model when the user says "grill me".
+- `grilling`, `tdd`: replaced references to nonexistent
+  `symbol_search` / `module_report` / `read_symbol` tools.
+
 ## [0.1.1] - 2026-12-08
 
 Security hardening of `protected-paths`. Upgrading is recommended.

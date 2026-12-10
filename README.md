@@ -35,7 +35,7 @@ Token savers: `handoff` (fresh, focused sessions instead of ever-growing ones),
 | Skill | `plan-review` | Review of a markdown implementation plan before work starts |
 | Skill | `security-audit` | Security/privacy audit of a web app, incl. mismatches with the privacy policy |
 | Skill | `tdd` | Test-driven development reference |
-| Skill | `grilling` | Sustained pushback on a plan (`/skill:grilling`) |
+| Skill | `grilling` | Sustained pushback on a plan ("grill me" or `/skill:grilling`) |
 | Skill | `code-smells` | Code-smell rubric used by `code-review` |
 | Prompt | `/next-batch <plan> [batch]` | Continue a multi-batch plan in a fresh session |
 | Theme | `catppuccin-mocha` | Catppuccin Mocha colors |

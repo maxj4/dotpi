@@ -17,8 +17,8 @@ loop, not after.
 Before writing tests, orient in the project's own vocabulary: read
 `AGENTS.md` / `CLAUDE.md` / `CONTEXT.md` (whichever exist) and any ADRs in the
 area you're touching, so test names and interface vocabulary match the domain
-language already in use. Use `module_report` on the file under test rather than
-reading it whole.
+language already in use. For a large file under test, `rg` its exports and
+read only the relevant ranges rather than the whole file.
 
 ## What a good test is
 
