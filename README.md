@@ -37,6 +37,11 @@ Token savers: `handoff` (fresh, focused sessions instead of ever-growing ones),
 | Skill | `tdd` | Test-driven development reference |
 | Skill | `grilling` | Sustained pushback on a plan ("grill me" or `/skill:grilling`) |
 | Skill | `code-smells` | Code-smell rubric used by `code-review` |
+| Skill | `diagnosing-bugs` | Feedback-loop-first diagnosis of hard bugs and perf regressions |
+| Skill | `wizard` | Generates a bash wizard for manual setup steps; secrets never pass through the agent |
+| Skill | `prototype` | Throwaway logic demo or switchable UI variants to settle a design question |
+| Skill | `retro` | Session retrospective: suggests improvements to instructions, skills, memory and checks (`/skill:retro`) |
+| Skill | `writing-for-agents` | Style guide for skills and agent instruction files (`/skill:writing-for-agents`) |
 | Prompt | `/next-batch <plan> [batch]` | Continue a multi-batch plan in a fresh session |
 | Theme | `catppuccin-mocha` | Catppuccin Mocha colors |
 
