@@ -1,7 +1,6 @@
 ---
 name: grilling
-description: Grill the user relentlessly about a plan, decision, architecture, or idea until every branch of the design tree is resolved. Invoke explicitly with /skill:grilling when the user asks to be grilled, stress-test a plan, or wants sustained pushback instead of agreement.
-disable-model-invocation: true
+description: Grill the user relentlessly about a plan, decision, architecture, or idea until every branch of the design tree is resolved. Use when the user says "grill me", asks to be grilled, wants to stress-test a plan or their thinking, or wants sustained pushback instead of agreement; also invocable with /skill:grilling.
 ---
 
 <!-- Adapted from mattpocock/skills (skills/productivity/grilling), https://github.com/mattpocock/skills. Copyright (c) 2026 Matt Pocock, MIT License; see THIRD_PARTY_NOTICES.md. -->
@@ -62,22 +61,21 @@ codebase, how an existing module works, what a library's API looks like, what
 the current schema is - **go find it**. Never ask the user to explain something
 that already exists and is discoverable.
 
-- Codebase facts: `symbol_search` -> `module_report` -> `read_symbol`, or dispatch
-  `subagent({ agent: "scout", task: "..." })` for wider recon.
+- Codebase facts: `rg` / `read` directly, or dispatch
+  `subagent({ agent: "scout", task: "..." })` with a fresh context for wider recon.
 - External facts: `web_search` / `fetch_content`, or
   `subagent({ agent: "researcher", task: "..." })`.
 
-**Don't block on it.** A running exploration is an unsettled prerequisite, so
-only the questions *downstream* of it wait for the subagent to report - ask the
-rest of the frontier now. Launch fact-finding with `async: true` and keep
-interviewing.
+Finish the fact-finding a round needs *before* asking that round, so its
+questions don't shift while the user is answering.
 
 The **decisions** are the user's. Put each to them and wait.
 
 ## Done
 
 The session is done when the **frontier is empty**: every branch of the design
-tree visited, nothing left silently assumed.
+tree visited, every fact looked up, nothing left silently assumed. Don't park
+unchecked facts in a "not verified" list - look them up.
 
 Then summarise the resolved tree - decisions, with the reasoning, in dependency
 order - and **do not act on it until the user confirms** you've reached a shared
