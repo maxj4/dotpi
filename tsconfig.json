@@ -26,6 +26,10 @@
     "extensions/_shared/agent-dir.ts",
     "tests/protected-paths.test.ts",
     "tests/verify-gate.test.ts",
-    "tests/handoff.test.ts"
+    "tests/handoff.test.ts",
+    "tests/release.test.ts",
+    "scripts/release-lib.ts",
+    "scripts/release.ts",
+    "scripts/changelog-notes.ts"
   ]
 }

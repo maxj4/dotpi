@@ -55,7 +55,7 @@ Requires pi (tested with pi 1.7.x; the extensions use 1.7 APIs such as
 runtime dependencies.
 
 ```bash
-pi install npm:@maxj4/dotpi@0.1.1
+pi install npm:@maxj4/dotpi@0.2.0
 ```
 
 Alternatively from git (pinned to the release tag): `pi install git:github.com/maxj4/dotpi@v0.2.0`.
@@ -63,13 +63,13 @@ Alternatively from git (pinned to the release tag): `pi install git:github.com/m
 Or ask your agent:
 
 ```text
-Read https://github.com/maxj4/dotpi, install it with `pi install npm:@maxj4/dotpi@0.1.1`, and tell me which of its extensions, skills and settings overlap with what I already have.
+Read https://github.com/maxj4/dotpi, install it with `pi install npm:@maxj4/dotpi@0.2.0`, and tell me which of its extensions, skills and settings overlap with what I already have.
 ```
 
 Try it for one session without installing:
 
 ```bash
-pi -e npm:@maxj4/dotpi@0.1.1
+pi -e npm:@maxj4/dotpi@0.2.0
 ```
 
 Review the source before installing: extensions run with your user's
@@ -85,7 +85,7 @@ resources" in pi's `docs/packages.md`):
 {
   "packages": [
     {
-      "source": "npm:@maxj4/dotpi@0.1.1",
+      "source": "npm:@maxj4/dotpi@0.2.0",
       "extensions": ["!extensions/trim-tool-descriptions.ts", "!extensions/bookmark.ts"],
       "skills": ["skills/code-review", "skills/code-smells"],
       "prompts": [],
@@ -168,6 +168,8 @@ npm install && npm run typecheck && npm test
 
 The dev dependencies (pi's type definitions, TypeScript, esbuild) are only for
 these checks; pi installs git packages without them.
+
+Releases: see [docs/releasing.md](docs/releasing.md).
 
 ## License
 
