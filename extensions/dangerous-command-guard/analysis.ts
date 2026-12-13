@@ -39,6 +39,13 @@ export interface AnalyzeOptions {
    * Off by default: forced deletes need permission, except temp files/folders, so only temp dirs (and PI_GUARD_ROOTS) are silently deletable.
    */
   containCwd?: boolean;
+  /**
+   * Absolute paths this session created (verified absent before creation): deleting them, or anything
+   * inside them, counts as temp cleanup (user rule: temp files/folders need no permission).
+   */
+  createdPaths?: string[];
+  /** Out-param: analyze() appends the paths `mkdir`/`touch` segments would create (absent right now). */
+  collectCreated?: string[];
 }
 
 export const RULE_LABELS = {
@@ -264,6 +271,8 @@ interface ContainmentState {
   roots: string[];
   cwd: string | null; // null => unknown (untrackable `cd`)
   vars: Map<string, string | null>; // var -> resolved dir, null => unknown
+  /** Session-created paths (opts.createdPaths plus mkdir/touch earlier in this same command). */
+  created: string[];
 }
 
 /** Walk up from `start` to the enclosing git worktree root, if any. */
@@ -295,6 +304,42 @@ export function containmentRoots(opts: AnalyzeOptions): string[] {
   }
   for (const extra of opts.extraRoots ?? []) add(resolve(extra));
   return [...new Set(roots)];
+}
+
+/**
+ * What creating `abs` newly adds to the filesystem: the topmost missing ancestor-or-self
+ * (`mkdir -p a/b/c` with only `a` present creates `a/b`), or null when `abs` already exists.
+ */
+export function createdRoot(abs: string): string | null {
+  if (existsSync(abs)) return null;
+  let top = abs;
+  for (let parent = dirname(top); parent !== top && !existsSync(parent); parent = dirname(top)) top = parent;
+  return top === sep ? null : top;
+}
+
+/** Positional operands of mkdir/touch: flags dropped, plus the value of flags that take one. */
+function creationOperands(cmd: string, args: Token[]): string[] {
+  const valueFlags = cmd === "mkdir" ? ["-m", "--mode"] : ["-d", "-t", "-r", "--date", "--reference"];
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const v = args[i].value;
+    if (valueFlags.includes(v)) i += 1;
+    else if (!isFlag(args[i])) out.push(v);
+  }
+  return out;
+}
+
+/** Record paths a mkdir/touch segment creates, so a later cleanup of them counts as temp cleanup. */
+function collectCreations(c: SegmentContext, sink: string[]): void {
+  if ((c.cmd !== "mkdir" && c.cmd !== "touch") || c.viaXargs) return;
+  for (const raw of creationOperands(c.cmd, c.args)) {
+    if (/[*?[\]{}~]/.test(raw)) continue; // only literal or tracked-variable targets
+    const abs = resolveTarget(raw, c.state);
+    const root = abs ? createdRoot(abs) : null;
+    if (!root) continue;
+    sink.push(root);
+    c.state.created.push(root);
+  }
 }
 
 /** Resolve a literal (unexpanded) path against a known cwd, or null. */
@@ -342,7 +387,8 @@ function resolveTarget(raw: string, state: ContainmentState): string | null {
 
 function targetContained(abs: string | null, state: ContainmentState, allowRootItself = false): boolean {
   if (!abs) return false;
-  if (!state.roots.some((r) => isInside(abs, r) || (allowRootItself && abs === r))) return false;
+  const inCreated = state.created.some((p) => abs === p || isInside(abs, p));
+  if (!inCreated && !state.roots.some((r) => isInside(abs, r) || (allowRootItself && abs === r))) return false;
   if (abs.split(sep).some((c) => PROTECTED_COMPONENTS.has(c))) return false;
   return true;
 }
@@ -768,7 +814,7 @@ export function analyze(command: string, opts: AnalyzeOptions, depth = 0): Findi
   if (depth > 4) return [findingFor("sudo", "prompt", "command nesting too deep to analyze")];
 
   const segments = lex(command);
-  const state: ContainmentState = { roots: containmentRoots(opts), cwd: resolve(opts.cwd), vars: new Map() };
+  const state: ContainmentState = { roots: containmentRoots(opts), cwd: resolve(opts.cwd), vars: new Map(), created: [...(opts.createdPaths ?? [])] };
   const findings: Finding[] = [];
   // `( ... )` runs in a subshell: its `cd`s and assignments do not leak out.
   const scopes: { cwd: string | null; vars: Map<string, string | null> }[] = [];
@@ -805,6 +851,8 @@ export function analyze(command: string, opts: AnalyzeOptions, depth = 0): Findi
       viaXargs,
       recurse: (payload: string) => analyze(payload, opts, depth + 1),
     };
+
+    if (opts.collectCreated) collectCreations(c, opts.collectCreated);
 
     for (const rule of SEGMENT_RULES) {
       const result = rule(c);
