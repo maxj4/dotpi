@@ -329,10 +329,17 @@ function creationOperands(cmd: string, args: Token[]): string[] {
   return out;
 }
 
-/** Record paths a mkdir/touch segment creates, so a later cleanup of them counts as temp cleanup. */
+/**
+ * Record paths a segment creates, so a later cleanup of them counts as temp cleanup: mkdir/touch
+ * operands, plus `>`/`>>` redirect and `tee` targets (when they do not exist yet).
+ */
 function collectCreations(c: SegmentContext, sink: string[]): void {
-  if ((c.cmd !== "mkdir" && c.cmd !== "touch") || c.viaXargs) return;
-  for (const raw of creationOperands(c.cmd, c.args)) {
+  if (c.viaXargs) return;
+  const operands: string[] = [];
+  if (c.cmd === "mkdir" || c.cmd === "touch") operands.push(...creationOperands(c.cmd, c.args));
+  if (c.cmd === "tee") operands.push(...c.args.filter((a) => !isFlag(a)).map((a) => a.value));
+  for (const r of c.seg.redirects) if ((r.op === ">" || r.op === ">>") && !NULL_SINKS.test(r.target)) operands.push(r.target);
+  for (const raw of operands) {
     if (/[*?[\]{}~]/.test(raw)) continue; // only literal or tracked-variable targets
     const abs = resolveTarget(raw, c.state);
     const root = abs ? createdRoot(abs) : null;
@@ -354,7 +361,10 @@ function resolveTarget(raw: string, state: ContainmentState): string | null {
   let t = raw.trim();
   if (!t) return null;
   if (t.endsWith("/") && t.length > 1) t = t.slice(0, -1);
-  if (t === "." || t === ".." || t === "/" || t === "~" || t === "*") return null;
+  if (t === "." || t === ".." || t === "/" || t === "~") return null;
+  // A bare `*` names children of the cwd: provable only when the cwd is strictly inside a root
+  // (or session-created); otherwise it stays unprovable, as before.
+  if (t === "*") return state.cwd && targetContained(state.cwd, state) ? state.cwd : null;
 
   // Variable expansion: only vars we tracked to a concrete directory.
   // Handles $VAR, ${VAR}, ${VAR:-default} and a trailing path suffix.

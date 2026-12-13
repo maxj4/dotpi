@@ -532,13 +532,31 @@ try {
   if (!(await ask("rm -rf blocked-dir"))) report("uncommitted creation must not count", "rm -rf blocked-dir", "silent");
   await created("mkdir -p .git/x", "c4", () => fs.mkdirSync(at(".git/x"), { recursive: true }));
   if (!(await ask("rm -rf .git/x"))) report("protected components stay protected even when created", "rm -rf .git/x", "silent");
+  // redirect / tee targets count as created; pre-existing ones, fd dups and null sinks do not
+  await created("git show HEAD:x > scratch.tmp.tsx", "r1", () => fs.writeFileSync(at("scratch.tmp.tsx"), "x"));
+  await created("echo hi >> logs.tmp && echo hi | tee tee.tmp > /dev/null 2>&1", "r2", () => { fs.writeFileSync(at("logs.tmp"), "x"); fs.writeFileSync(at("tee.tmp"), "x"); });
+  for (const cmd of ["rm -f scratch.tmp.tsx", "rm -f logs.tmp", "rm -f tee.tmp"]) {
+    if (await ask(cmd)) report("redirect/tee-created file must be deletable silently", cmd, "asked/blocked");
+  }
+  fs.writeFileSync(at("pre.txt"), "x");
+  await created("echo more >> pre.txt", "r3");
+  if (!(await ask("rm -f pre.txt"))) report("appending to a pre-existing file must not mark it created", "rm -f pre.txt", "silent");
+  if (inspect("git show HEAD:x > f.tmp && rm -f f.tmp", { cwd: createdDir, collectCreated: [] })) report("redirect then rm in one command is temp cleanup", "git show HEAD:x > f.tmp && rm -f f.tmp", "intervention");
+  // bare `*` is as safe as the cwd: fine strictly inside a temp dir, never at the root or in the repo
+  for (const cmd of ["cd /tmp/hb1/d && rm -rf *", "T=$(mktemp -d) && cd $T && rm -rf *"]) {
+    const f = inspect(cmd, { cwd: CWD });
+    if (f) report("rm -rf * inside a temp dir should be silent", cmd, `${f.verdict}/${f.ruleId}: ${f.detail}`);
+  }
+  for (const cmd of ["cd /tmp && rm -rf *", "rm -rf *", "cd $UNKNOWN && rm -rf *", "cd ~/projects/x && rm -rf *"]) {
+    if (!inspect(cmd, { cwd: CWD })) report("rm -rf * outside a temp dir must still intervene", cmd, "no finding");
+  }
   if (inspect("mkdir newdir && rm -rf newdir", { cwd: createdDir, collectCreated: [] })) report("mkdir then rm in one command is temp cleanup", "mkdir newdir && rm -rf newdir", "intervention");
   if (!inspect("mkdir existing && rm -rf existing", { cwd: createdDir, collectCreated: [] })) report("mkdir of an existing dir must not unlock rm", "mkdir existing && rm -rf existing", "no finding");
 } finally {
   fs.rmSync(createdDir, { recursive: true, force: true });
 }
 
-const handlerCases = 11 + 17;
+const handlerCases = 11 + 17 + 12;
 const gitCases = GIT_MUST_PROMPT.length + GIT_MUST_ALLOW.length + GIT_MUST_BLOCK_MAIN.length + GIT_MUST_NOT_BLOCK_MAIN.length;
 const total = MUST_INTERVENE.length + MUST_ALLOW.length + MUST_REWRITE.length + gitCases + handlerCases;
 say(
