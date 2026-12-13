@@ -74,6 +74,10 @@
  *  - Containment roots default to temp dirs only, NOT the cwd/repo (policy: forced
  *    deletes need permission, except temp files/folders). So
  *    `rm -rf node_modules` prompts here; `rm -rf /tmp/x` and mktemp idioms don't.
+ *  - Paths this session created count as temp too: a `write` of a new file, or `mkdir`/`touch`/`>`/`>>`/`tee` of a
+ *    literal path that did not exist, is remembered once the call succeeds, and `rm` of it (or of
+ *    anything inside it) then runs silently. Pre-existing paths, `.git`/`.ssh`-style components
+ *    and dynamic targets are never marked. In-memory only (lost on reload).
  *  - Full env dumps and `printenv <SECRET_NAME>` prompt (policy: never print
  *    secret values), see the `secret-print` rule in analysis.ts.
  *  - No Herdr events.
@@ -81,7 +85,10 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { analyze, approvalKey, containmentRoots, inspect, RULE_LABELS, type Finding } from "./analysis.ts";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+import { analyze, approvalKey, containmentRoots, createdRoot, inspect, RULE_LABELS, type Finding } from "./analysis.ts";
 
 const ALLOW_ONCE = "Yes, run it";
 const ALLOW_ALWAYS = "Yes, and don't ask again this session";
@@ -106,6 +113,8 @@ interface GuardState {
   extraRoots: string[];
   /** PI_GUARD_CONTAIN_CWD=1: cwd/repo count as containment roots. */
   containCwd: boolean;
+  /** Paths this session created (write tool, mkdir, touch): deleting them is temp cleanup, no prompt. */
+  created: Set<string>;
 }
 
 function rulesByTier(tier: "prompt" | "contained"): string[] {
@@ -125,6 +134,8 @@ function statusReport(state: GuardState, cwd: string): string {
     "",
     `Containment roots: ${roots.join(", ")}`,
     ...(state.extraRoots.length ? [] : ["  (add more with PI_GUARD_ROOTS=/path:/other)"]),
+    `Session-created paths (deletable without a prompt): ${state.created.size}`,
+    ...[...state.created].slice(-10).map((p) => `  ${p}`),
     `Session approvals remembered: ${state.approved.size}`,
   ].join("\n");
 }
@@ -162,7 +173,13 @@ export default function (pi: ExtensionAPI) {
       .split(":")
       .flatMap((s) => (s.trim() ? [s.trim()] : [])),
     containCwd: process.env.PI_GUARD_CONTAIN_CWD === "1",
+    created: new Set<string>(),
   };
+  /**
+   * Creations seen at tool_call time (checked absent then), committed to state.created only when the
+   * call succeeded, so blocked or failed commands never mark a path as session-created.
+   */
+  const pendingCreated = new Map<string, string[]>();
 
   pi.registerCommand("guard-toggle", {
     description: "Enable or disable the dangerous-command guard",
@@ -187,7 +204,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("Usage: /guard-explain <command>", "warning");
         return;
       }
-      const options = { cwd: ctx.cwd, extraRoots: state.extraRoots, containCwd: state.containCwd };
+      const options = { cwd: ctx.cwd, extraRoots: state.extraRoots, containCwd: state.containCwd, createdPaths: [...state.created] };
       const findings = analyze(command, options);
       const intervention = inspect(command, options);
       ctx.ui.notify(explainReport(command, findings, intervention), intervention ? "warning" : "info");
@@ -231,14 +248,39 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  pi.on("tool_result", async (event) => {
+    const paths = pendingCreated.get(event.toolCallId);
+    if (!paths) return undefined;
+    pendingCreated.delete(event.toolCallId);
+    if (!event.isError) for (const p of paths) if (existsSync(p)) state.created.add(p);
+    return undefined;
+  });
+
   pi.on("tool_call", async (event, ctx) => {
-    if (!state.enabled || event.toolName !== "bash") return undefined;
+    if (!state.enabled) return undefined;
+
+    if (event.toolName === "write") {
+      const raw = typeof event.input.path === "string" ? event.input.path.replace(/^@/, "") : "";
+      const abs = raw ? resolve(ctx.cwd, raw.startsWith("~/") ? homedir() + raw.slice(1) : raw) : "";
+      const root = abs ? createdRoot(abs) : null;
+      if (root) pendingCreated.set(event.toolCallId, [root]);
+      return undefined;
+    }
+    if (event.toolName !== "bash") return undefined;
 
     const command: string = (event.input.command as string) ?? "";
     if (!command.trim()) return undefined;
-    if (state.approved.has(approvalKey(command))) return undefined;
 
-    const finding = inspect(command, { cwd: ctx.cwd, extraRoots: state.extraRoots, containCwd: state.containCwd });
+    const created: string[] = [];
+    const finding = inspect(command, {
+      cwd: ctx.cwd,
+      extraRoots: state.extraRoots,
+      containCwd: state.containCwd,
+      createdPaths: [...state.created],
+      collectCreated: created,
+    });
+    if (created.length) pendingCreated.set(event.toolCallId, created);
+    if (state.approved.has(approvalKey(command))) return undefined;
     if (!finding) return undefined;
 
     const audit = (decision: string, prompted: boolean) => {
