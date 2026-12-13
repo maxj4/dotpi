@@ -30,7 +30,8 @@ It never pushes to `main`. If a step fails it prints how to start over.
 
 ## After merge
 
-`.github/workflows/release.yml` runs on every push to `main`:
+`.github/workflows/release.yml` is started by hand after the release PR is merged (Actions → Release → Run
+workflow, branch `main`). Nothing runs on ordinary pushes to `main`:
 
 1. `detect` reads the `package.json` version and finds the release commit
    (the last commit on `main`'s first-parent line that changed the version,
@@ -44,8 +45,8 @@ It never pushes to `main`. If a step fails it prints how to start over.
    (OIDC, with provenance, no token) and `gh release create vX.Y.Z`, which also
    creates the tag. Steps that are already done are skipped.
 
-If a run fails, fix the cause and use "Re-run failed jobs", or start the
-workflow by hand (Actions → Release → Run workflow). Both publish the release
+If a run fails, fix the cause and use "Re-run failed jobs" or start the
+workflow again. Both publish the release
 commit, not later `main` commits.
 
 ## One-time setup

@@ -1,14 +1,12 @@
 name: Release
 
-# Runs on every push to main. If the package.json version has no GitHub
+# Manual only (Actions -> Release -> Run workflow, branch main). If the package.json version has no GitHub
 # release or isn't on npm yet, the publish job waits for approval
 # (environment "npm"), then publishes via npm trusted publishing (OIDC) and
 # creates the tag + GitHub release. Every step is skipped if already done, so
 # a failed run can simply be re-run. See docs/releasing.md.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions: {}
@@ -51,8 +49,8 @@ jobs:
           # Release commit = last commit on main's first-parent line that changed
           # the version line (the merge commit of the release PR, or the squashed
           # commit). Publishing from it (not from HEAD) keeps later main commits
-          # out of the package when the workflow is started by a later push or by
-          # workflow_dispatch. --first-parent also diffs merges against parent 1.
+          # out of the package when the workflow is started after later
+          # commits landed on main. --first-parent also diffs merges against parent 1.
           sha=$(git log -1 --first-parent --format=%H -G'"version":' -- package.json)
           if [[ "$(git show "$sha:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')" != "$version" ]]; then
             echo "::error::could not find the commit that set version $version"

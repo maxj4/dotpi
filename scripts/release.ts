@@ -132,5 +132,5 @@ try {
 }
 
 console.log(`
-Next: wait for CI, merge the PR, then approve the "npm" deployment in the
-Release workflow. It tags ${tag}, publishes to npm and creates the GitHub release.`);
+Next: wait for CI, merge the PR, then start the Release workflow (Actions ->
+Release -> Run workflow, branch main) and approve the "npm" deployment. It tags ${tag}, publishes to npm and creates the GitHub release.`);
