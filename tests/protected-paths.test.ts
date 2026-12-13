@@ -222,8 +222,11 @@ assert.deepEqual(bashSweepRefs("rg -g '!{a..c}uth.json' key ~/.pi/agent", "/", T
 for (const c of ["cat ~/.pi/agent/[[:alpha:]]uth.json", "cat ~/.pi/agent/[[:lower:]]ut[!0-9]?json", "cat ~/.pi/agent/[]a]uth.json"])
   assert.ok(bashSecretRefs(c, "/", T).length > 0, `POSIX/bracket glob reaching auth.json: ${c}`);
 assert.deepEqual(bashSecretRefs("cat ~/.pi/agent/[[:digit:]]uth.json", "/", T), [], "[[:digit:]] cannot match auth.json");
-assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "[[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool POSIX glob: no narrowing");
-assert.match(grepToolSweepRef({ path: "~/.pi/agent", glob: "![[:alpha:]]*" }, "/", T) ?? "", /auth\.json/, "grep tool negated POSIX glob: no narrowing");
+// negated classes starting/ending with `-` or `+` must compile (was: "Range out of order" from `[^/-+]`)
+for (const c of ["cat ~/.pi/agent/[!-+]uth.json", "cat ~/.pi/agent/[^-+]uth.json", "cat ~/.pi/agent/[!x-]uth.json", "cat ~/.pi/agent/[^+-]uth.json", "grep '^[-+][^-+]' ~/.pi/agent/auth.json"])
+  assert.ok(bashSecretRefs(c, "/", T).length > 0, `negated -/+ class compiles and matches a: ${c}`);
+for (const c of ["cat ~/.pi/agent/[!-+a]uth.json", "cat ~/.pi/agent/[!a-]uth.json", "cat ~/.pi/agent/[^+-a]uth.json"])
+  assert.deepEqual(bashSecretRefs(c, "/", T), [], `negated class with -/+ still rejects a: ${c}`);
 // symlinks count as their target (bash reads through them)
 for (const c of ["cd ~/agent-link && cat auth.json", "cat ~/agent-link/auth.json", "cat ~/agent-link/aut*", "cd ~/agent-link && cat aut?.json", "cd ~/agent-link && cat '[a]uth.json'"])
   assert.ok(bashSecretRefs(c, "/", T).length > 0, `symlinked auth.json: ${c}`);

@@ -291,7 +291,8 @@ function bracketClass(glob: string, start: number): [string, number] | null {
   let body = "";
   for (let first = true; i < glob.length; i += 1, first = false) {
     const c = glob[i];
-    if (c === "]" && !first) return [negate ? `[^/${body}]` : `[${body}]`, i];
+    // negated: a lookahead keeps `/` out; putting `/` in the class would form a range with a leading `-` (`[^/-+]` throws)
+    if (c === "]" && !first) return [negate ? `(?:(?!/)[^${body}])` : `[${body}]`, i];
     if (c === "[" && glob[i + 1] === ":") {
       const end = glob.indexOf(":]", i + 2);
       if (end !== -1) {
