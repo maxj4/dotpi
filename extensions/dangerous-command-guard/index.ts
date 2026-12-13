@@ -74,10 +74,10 @@
  *  - Containment roots default to temp dirs only, NOT the cwd/repo (policy: forced
  *    deletes need permission, except temp files/folders). So
  *    `rm -rf node_modules` prompts here; `rm -rf /tmp/x` and mktemp idioms don't.
- *  - Paths this session created count as temp too: a `write` of a new file, or `mkdir`/`touch` of a
+ *  - Paths this session created count as temp too: a `write` of a new file, or `mkdir`/`touch`/`>`/`>>`/`tee` of a
  *    literal path that did not exist, is remembered once the call succeeds, and `rm` of it (or of
- *    anything inside it) then runs silently. Pre-existing paths, `.git`/`.ssh`-style components,
- *    redirects (`> file`) and dynamic targets are never marked. In-memory only (lost on reload).
+ *    anything inside it) then runs silently. Pre-existing paths, `.git`/`.ssh`-style components
+ *    and dynamic targets are never marked. In-memory only (lost on reload).
  *  - Full env dumps and `printenv <SECRET_NAME>` prompt (policy: never print
  *    secret values), see the `secret-print` rule in analysis.ts.
  *  - No Herdr events.
