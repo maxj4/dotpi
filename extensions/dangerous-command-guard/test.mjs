@@ -368,7 +368,7 @@ for (const [cmd, branch] of GIT_MUST_NOT_BLOCK_MAIN) {
   if (mainBlocked(cmd, branch)) report("unexpected MAIN-PUSH BLOCK", `${cmd} (on ${branch})`, "blocked");
 }
 
-function extensionHarness(activate, choices = [], sessionEntries = []) {
+function extensionHarness(activate, choices = [], sessionEntries = [], cwd = CWD) {
   const handlers = {};
   const commands = {};
   const entries = [];
@@ -387,7 +387,7 @@ function extensionHarness(activate, choices = [], sessionEntries = []) {
     events: { emit() {} },
   });
   const ctx = {
-    cwd: CWD,
+    cwd,
     hasUI: true,
     sessionManager: { getEntries: () => sessionEntries },
     ui: {
@@ -406,8 +406,14 @@ function extensionHarness(activate, choices = [], sessionEntries = []) {
     get selectCount() {
       return selectCount;
     },
-    call(command) {
-      return handlers.tool_call({ toolName: "bash", toolCallId: `test-${entries.length}`, input: { command } }, ctx);
+    call(command, toolCallId = `test-${entries.length}`) {
+      return handlers.tool_call({ toolName: "bash", toolCallId, input: { command } }, ctx);
+    },
+    callTool(toolName, input, toolCallId) {
+      return handlers.tool_call({ toolName, toolCallId, input }, ctx);
+    },
+    result(toolCallId, isError = false) {
+      return handlers.tool_result?.({ toolCallId, isError });
     },
     command(name, args = "") {
       return commands[name](args, ctx);
@@ -481,7 +487,58 @@ if (!gitMainResult?.block || gitMainHarness.selectCount !== 0) {
   report("push to main must block without a popup", "git push origin main", JSON.stringify({ gitMainResult, selectCount: gitMainHarness.selectCount }));
 }
 
-const handlerCases = 11;
+// session-created paths: deleting what this session created is temp cleanup (rule 6), nothing else is
+const createdDir = fs.mkdtempSync(path.join(HOME, ".guard-created-test-"));
+try {
+  for (const d of ["existing", "spikes", "tests"]) fs.mkdirSync(path.join(createdDir, d));
+  const h = extensionHarness(activateGuard, [], [], createdDir);
+  const ask = async (cmd) => {
+    const n = h.selectCount;
+    const r = await h.call(cmd, `ask-${cmd}`);
+    return r?.block || h.selectCount !== n;
+  };
+  // mimic the tool: tool_call fires first, then the command runs (`effect`), then tool_result
+  const at = (rel) => path.join(createdDir, rel);
+  const created = async (cmd, id, effect, isError = false) => {
+    await h.call(cmd, id);
+    effect?.();
+    await h.result(id, isError);
+  };
+  if (!(await ask("rm -rf spikes/spike"))) report("untracked repo path must still prompt", "rm -rf spikes/spike", "silent");
+  await created("mkdir -p spikes/spike/deep", "c1", () => fs.mkdirSync(at("spikes/spike/deep"), { recursive: true }));
+  for (const cmd of ["rm -rf spikes/spike", "rm -rf spikes/spike/deep", "rm -f spikes/spike/deep/x.txt", "rm -rf spikes/spike/*", "cd spikes && rm -rf spike"]) {
+    if (await ask(cmd)) report("session-created dir (mkdir -p) must be deletable silently", cmd, "asked/blocked");
+  }
+  for (const cmd of ["rm -rf spikes", "rm -rf existing", "rm -rf ."]) {
+    if (!(await ask(cmd))) report("parent or pre-existing path must still prompt", cmd, "silent");
+  }
+  await h.callTool("write", { path: "tests/_tmp.test.ts" }, "w1");
+  fs.writeFileSync(at("tests/_tmp.test.ts"), "x");
+  await h.result("w1");
+  if (await ask("rm -f tests/_tmp.test.ts")) report("file created via write tool must be deletable silently", "rm -f tests/_tmp.test.ts", "asked/blocked");
+  if (!(await ask("rm -rf tests"))) report("parent of a written file must still prompt", "rm -rf tests", "silent");
+  await h.callTool("write", { path: "existing/old.txt" }, "w2"); // directory exists, file is new
+  fs.writeFileSync(at("existing/old.txt"), "x");
+  await h.result("w2");
+  if (await ask("rm -f existing/old.txt")) report("new file in an existing dir must be deletable", "rm -f existing/old.txt", "asked/blocked");
+  fs.writeFileSync(path.join(createdDir, "keep.txt"), "x");
+  await h.callTool("write", { path: "keep.txt" }, "w3"); // overwrite of an existing file is not a creation
+  await h.result("w3");
+  if (!(await ask("rm -f keep.txt"))) report("overwritten pre-existing file must still prompt", "rm -f keep.txt", "silent");
+  await created("mkdir failed-dir", "c2", () => fs.mkdirSync(at("failed-dir")), true);
+  if (!(await ask("rm -rf failed-dir"))) report("failed command must not mark paths as created", "rm -rf failed-dir", "silent");
+  await h.call("mkdir blocked-dir", "c3"); // no result committed (e.g. call never completed)
+  fs.mkdirSync(at("blocked-dir"));
+  if (!(await ask("rm -rf blocked-dir"))) report("uncommitted creation must not count", "rm -rf blocked-dir", "silent");
+  await created("mkdir -p .git/x", "c4", () => fs.mkdirSync(at(".git/x"), { recursive: true }));
+  if (!(await ask("rm -rf .git/x"))) report("protected components stay protected even when created", "rm -rf .git/x", "silent");
+  if (inspect("mkdir newdir && rm -rf newdir", { cwd: createdDir, collectCreated: [] })) report("mkdir then rm in one command is temp cleanup", "mkdir newdir && rm -rf newdir", "intervention");
+  if (!inspect("mkdir existing && rm -rf existing", { cwd: createdDir, collectCreated: [] })) report("mkdir of an existing dir must not unlock rm", "mkdir existing && rm -rf existing", "no finding");
+} finally {
+  fs.rmSync(createdDir, { recursive: true, force: true });
+}
+
+const handlerCases = 11 + 17;
 const gitCases = GIT_MUST_PROMPT.length + GIT_MUST_ALLOW.length + GIT_MUST_BLOCK_MAIN.length + GIT_MUST_NOT_BLOCK_MAIN.length;
 const total = MUST_INTERVENE.length + MUST_ALLOW.length + MUST_REWRITE.length + gitCases + handlerCases;
 say(
