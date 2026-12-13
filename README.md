@@ -58,7 +58,7 @@ runtime dependencies.
 pi install npm:@maxj4/dotpi@0.1.1
 ```
 
-Alternatively from git (pinned to the release tag): `pi install git:github.com/maxj4/dotpi@v0.1.1`.
+Alternatively from git (pinned to the release tag): `pi install git:github.com/maxj4/dotpi@v0.2.0`.
 
 Or ask your agent:
 

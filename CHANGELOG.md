@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+- `dangerous-command-guard`: `rm` of paths this session created (write tool,
+  mkdir, touch, `>`/`>>`/`tee` targets) no longer prompts; pre-existing paths,
+  parents, protected components, globs and dynamic targets still do. A bare `*`
+  is allowed when the cwd is strictly inside a temp or session-created dir.
+- `protected-paths`: negated bracket globs starting or ending with a hyphen or
+  plus no longer throw and block harmless commands.
+
 - New skill `diagnosing-bugs`, adapted from mattpocock/skills: build a
   red-capable feedback loop first, then reproduce, minimise, hypothesise,
   instrument, fix and clean up. Includes a human-in-the-loop script template.
