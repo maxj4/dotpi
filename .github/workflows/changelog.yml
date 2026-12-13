@@ -1,0 +1,32 @@
+name: Changelog
+
+# PRs that touch shipped resources or the example config must add a CHANGELOG.md
+# entry (see AGENTS.md). Add the "no-changelog" label to skip for changes that
+# are not user-facing.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD)
+          if grep -qE '^(extensions|skills|prompts|themes|dotfiles)/' <<<"$changed" && ! grep -qx 'CHANGELOG.md' <<<"$changed"; then
+            echo "::error::User-facing files changed without a CHANGELOG.md entry under ## [Unreleased]. Add one, or label the PR no-changelog."
+            exit 1
+          fi
+          echo "OK"

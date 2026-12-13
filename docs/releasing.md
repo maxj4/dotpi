@@ -6,6 +6,10 @@ Every user-facing change adds a line under `## [Unreleased]` in
 `CHANGELOG.md`, in the same PR as the change. Keep security entries generic
 (no bypass details). Feature PRs never bump the version.
 
+The `Changelog` workflow fails PRs that touch `extensions/`, `skills/`,
+`prompts/`, `themes/` or `dotfiles/` without changing `CHANGELOG.md`. Label
+the PR `no-changelog` to skip it for changes that aren't user-facing.
+
 ## Release PR
 
 From a clean, up-to-date `main`:

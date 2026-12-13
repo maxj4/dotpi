@@ -50,8 +50,8 @@ Details: [docs/extensions.md](docs/extensions.md). Configuration:
 
 ## Install
 
-Requires pi (tested with pi 1.7.x; the extensions use 1.7 APIs such as
-`agent_before_settle`) and Node.js ≥ 22.19 (pi's own requirement). No
+Requires pi ≥ 1.7 (the extensions use 1.7 APIs such as
+`agent_before_settle`; tested with pi 1.10.x) and Node.js ≥ 22.19 (pi's own requirement). No
 runtime dependencies.
 
 ```bash
