@@ -49,6 +49,11 @@ Adapted files:
 - `skills/tdd/` (`SKILL.md`, `tests.md`, `mocking.md`), from `skills/engineering/tdd`
 - `skills/grilling/SKILL.md`, from `skills/productivity/grilling`
 - `skills/code-smells/SKILL.md`, from the Fowler smell baseline of the review skill
+- `skills/diagnosing-bugs/` (`SKILL.md`, `scripts/hitl-loop.template.sh`), from `skills/engineering/diagnosing-bugs`
+- `skills/wizard/` (`SKILL.md`, `template.sh`), from `skills/engineering/wizard`
+- `skills/prototype/` (`SKILL.md`, `LOGIC.md`, `UI.md`), from `skills/engineering/prototype`
+- `skills/retro/SKILL.md`, from `skills/engineering/retro`
+- `skills/writing-for-agents/` (`SKILL.md`, `SKILL-MECHANICS.md`), from `skills/productivity/writing-for-agents`
 
 ```
 MIT License

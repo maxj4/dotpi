@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- New skill `diagnosing-bugs`, adapted from mattpocock/skills: build a
+  red-capable feedback loop first, then reproduce, minimise, hypothesise,
+  instrument, fix and clean up. Includes a human-in-the-loop script template.
+- New skill `wizard`, adapted from mattpocock/skills: generates a bash script
+  that walks you through manual setup steps and writes captured values to a
+  gitignored env file and GitHub secrets, without the agent seeing them.
+- New skills `retro` and `writing-for-agents`, adapted from mattpocock/skills:
+  a session retrospective that proposes (and, after approval, applies)
+  improvements to the agent setup, and the style guide it follows.
+- New skill `prototype`, adapted from mattpocock/skills: a throwaway
+  single-file logic demo or switchable UI variants (non-main branch only,
+  gated out of production) to settle a design question; asks whether to keep
+  or delete the prototype afterwards. Linked from `grilling`.
+
 - `grilling`: synced with upstream mattpocock/skills (finish fact-finding
   before each round, a session is done only when every fact is looked up)
   and can now be loaded by the model when the user says "grill me".
