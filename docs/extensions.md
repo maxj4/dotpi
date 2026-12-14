@@ -84,7 +84,8 @@ After the agent changed files (via `write`/`edit`) in a configured project, runs
 that project's checks before the agent may finish. Passing checks add a short
 note; failing checks give the agent up to `maxFixRounds` turns to fix them.
 Interactive sessions only. Inert until `~/.pi/agent/verify-gate.json` lists
-projects. Commands: `/verify`, `/verify status`, `/verify on|off`.
+projects (see [configuration.md](configuration.md); the agent can add a
+project for you). Commands: `/verify`, `/verify status`, `/verify on|off`.
 
 ### handoff
 
