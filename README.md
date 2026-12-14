@@ -136,8 +136,13 @@ What applying them changes in your setup:
   `reserveTokens` (800k-900k) assume 1M-token context windows; on smaller
   windows pi would compact far too often, so adjust or remove
   `compaction.modelOverrides`.
+- **Subagents:** `subagents.agentOverrides` sets tool-call budgets on the
+  read-only agents (`scout`, `reviewer`, `researcher`, `evidence-auditor`,
+  `oracle`) and disables `codex-exec`, `cursor-agent` and their `-writer`
+  variants.
 - **System prompt:** `APPEND_SYSTEM.md` adds my working rules (short answers,
-  batch checkpoints, questions via the `questionnaire` tool, handoff hints).
+  batch checkpoints, questions via the `questionnaire` tool, subagent
+  delegation rules, handoff hints).
 - **MCP:** `mcp.json` adds a Playwright browser server that runs via `npx` and
   uses Chrome.
 
