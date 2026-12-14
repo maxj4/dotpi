@@ -120,7 +120,8 @@ Notes:
 
 `dotfiles/` holds sanitized copies of my `~/.pi/agent` config: `settings.json`
 (models, compaction, the third-party packages I use), `mcp.json`,
-`hermes-memory-config.json`, a generic `APPEND_SYSTEM.md` and example configs
+`hermes-memory-config.json`, `subagent-config.json` (installed as
+`extensions/subagent/config.json`), a generic `APPEND_SYSTEM.md` and example configs
 for `verify-gate` and `handoff`. They are not loaded by `pi install`.
 
 What applying them changes in your setup:
@@ -139,7 +140,8 @@ What applying them changes in your setup:
 - **Subagents:** `subagents.agentOverrides` sets tool-call budgets on the
   read-only agents (`scout`, `reviewer`, `researcher`, `evidence-auditor`,
   `oracle`) and disables `codex-exec`, `cursor-agent` and their `-writer`
-  variants.
+  variants. `subagent-config.json` keeps forked subagent context within
+  64 KiB (Haiku summarizes the overflow) and caps spawns at 12 per session.
 - **System prompt:** `APPEND_SYSTEM.md` adds my working rules (short answers,
   batch checkpoints, questions via the `questionnaire` tool, subagent
   delegation rules, handoff hints).

@@ -29,11 +29,20 @@ run() { if [ "$DRY" = 1 ]; then echo "  (dry-run) $*"; else "$@"; fi; }
 if [ "$DRY" = 1 ]; then CREATED="would create "; REPLACED="would replace"; else CREATED="created      "; REPLACED="replaced     "; fi
 [ "$DRY" = 1 ] || mkdir -p "$DST"
 
-# source file -> target name (example files lose the .example suffix)
+# source file -> target path relative to $DST (example files lose the .example suffix;
+# subagent-config.json goes where pi-subagents reads it)
+target_of() {
+  case "$1" in
+    subagent-config.json) echo "extensions/subagent/config.json";;
+    *) echo "${1/.example/}";;
+  esac
+}
 install_one() {
-  local src="$SRC/$1" name="${1/.example/}" dst="$DST/${1/.example/}"
+  local name; name="$(target_of "$1")"
+  local src="$SRC/$1" dst="$DST/$name"
   [ -f "$src" ] || return 0
   if [ ! -e "$dst" ]; then
+    if [ "$DRY" = 0 ]; then mkdir -p "$(dirname "$dst")"; fi
     run cp "$src" "$dst"; echo "$CREATED $name"
   elif cmp -s "$src" "$dst"; then
     echo "unchanged     $name"
@@ -44,7 +53,7 @@ install_one() {
   fi
 }
 
-FILES=(settings.json mcp.json hermes-memory-config.json APPEND_SYSTEM.md)
+FILES=(settings.json mcp.json hermes-memory-config.json subagent-config.json APPEND_SYSTEM.md)
 [ "$EXAMPLES" = 1 ] && FILES+=(verify-gate.example.json handoff.example.json)
 for f in "${FILES[@]}"; do
   install_one "$f"
