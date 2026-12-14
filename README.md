@@ -142,6 +142,9 @@ What applying them changes in your setup:
   `oracle`) and disables `codex-exec`, `cursor-agent` and their `-writer`
   variants. `subagent-config.json` keeps forked subagent context within
   64 KiB (Haiku summarizes the overflow) and caps spawns at 12 per session.
+  Every child counts (parallel tasks, chain steps, council advisors), so
+  fan-out workflows hit the cap quickly; raise `maxSubagentSpawnsPerSession`
+  (`0` = unlimited) or grant more with `subagent({ action: "grant-spawn-budget" })`.
 - **System prompt:** `APPEND_SYSTEM.md` adds my working rules (short answers,
   batch checkpoints, questions via the `questionnaire` tool, subagent
   delegation rules, handoff hints).
@@ -149,7 +152,8 @@ What applying them changes in your setup:
   uses Chrome.
 
 To copy them into `~/.pi/agent` (or `$PI_CODING_AGENT_DIR` if set; existing
-files are never overwritten without `--force`, which backs them up first):
+files are never overwritten without `--force`, which backs them up first;
+`extensions/subagent/config.json` is merged instead, keeping its local keys):
 
 ```bash
 git clone https://github.com/maxj4/dotpi && cd dotpi && scripts/install-dotfiles.sh --dry-run

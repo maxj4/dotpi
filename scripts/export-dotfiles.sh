@@ -31,11 +31,16 @@ if [ -f "$SRC/settings.json" ]; then
 fi
 
 # pi-subagents config: only the shared keys (the file also holds local UI state such as
-# companionSuggestions with workspace paths). Keys missing from the live file are dropped.
+# companionSuggestions with workspace paths). Keys missing from the live file are dropped;
+# if none of them is set, nothing is exported (an empty {} would clobber the repo copy).
 SUBAGENT_CFG="$SRC/extensions/subagent/config.json"
 if [ -f "$SUBAGENT_CFG" ]; then
   jq '{forkContext, maxSubagentSpawnsPerSession} | with_entries(select(.value != null))' \
     "$SUBAGENT_CFG" | unhome > "$DST/subagent-config.json.new"
+  if [ "$(jq -c . "$DST/subagent-config.json.new")" = "{}" ]; then
+    rm -f "$DST/subagent-config.json.new"
+    echo "export: $SUBAGENT_CFG has no shared keys, skipped" >&2
+  fi
 fi
 
 # plain copies (re-formatted by jq so diffs stay stable)

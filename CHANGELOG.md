@@ -8,7 +8,8 @@
   `codex-exec`/`cursor-agent` (+ writer) agents disabled.
 - `dotfiles/subagent-config.json`: pi-subagents config (`forkContext: pruned`,
   `maxSubagentSpawnsPerSession: 12`); `install-dotfiles.sh` installs it as
-  `extensions/subagent/config.json`, `export-dotfiles.sh` exports only these keys.
+  `extensions/subagent/config.json` (an existing file is merged with `--force`, so
+  local keys are kept), `export-dotfiles.sh` exports only these keys.
 - Subagent delegation rules: `dotfiles/APPEND_SYSTEM.md` gains a "Delegating to
   subagents" section (scope, effort hint, return size, batched reads), and the
   `code-review`, `plan-review` and `grilling` skills add scope and size limits
