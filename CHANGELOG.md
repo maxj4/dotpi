@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 - `dotfiles/settings.json`: subagent token-efficiency defaults: read-only tool budgets
-  (scout 15/25, reviewer 30/45, researcher/evidence-auditor/oracle 20/35) and
+  (scout 15/25, reviewer 30/45, researcher/evidence-auditor/oracle 20/35; past the
+  hard limit each agent's search tools are blocked, including web tools and `bash`) and
   `codex-exec`/`cursor-agent` (+ writer) agents disabled. The subagent extension
   config (`forkContext: pruned`, `maxSubagentSpawnsPerSession: 12`) is not exported;
   set it in `~/.pi/agent/extensions/subagent/config.json`.

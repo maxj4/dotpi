@@ -42,7 +42,8 @@
         "thinking": "low",
         "toolBudget": {
           "soft": 15,
-          "hard": 25
+          "hard": 25,
+          "block": ["read", "grep", "find", "ls", "bash"]
         }
       },
       "reviewer": {
@@ -56,19 +57,22 @@
       "researcher": {
         "toolBudget": {
           "soft": 20,
-          "hard": 35
+          "hard": 35,
+          "block": ["read", "web_search", "fetch_content", "get_search_content", "source_check"]
         }
       },
       "evidence-auditor": {
         "toolBudget": {
           "soft": 20,
-          "hard": 35
+          "hard": 35,
+          "block": ["read", "web_search", "fetch_content", "get_search_content", "source_check"]
         }
       },
       "oracle": {
         "toolBudget": {
           "soft": 20,
-          "hard": 35
+          "hard": 35,
+          "block": ["read", "grep", "find", "ls", "bash"]
         }
       },
       "codex-exec": {
