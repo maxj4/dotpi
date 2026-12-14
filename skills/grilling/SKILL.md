@@ -66,6 +66,10 @@ that already exists and is discoverable.
 - External facts: `web_search` / `fetch_content`, or
   `subagent({ agent: "researcher", task: "..." })`.
 
+Brief these subagents with the exact question, the paths or sources in scope,
+an effort hint (about 10-15 tool calls, batched reads/greps), and a short
+answer format (facts with file:line or URL, ~1k tokens max).
+
 Finish the fact-finding a round needs *before* asking that round, so its
 questions don't shift while the user is answering.
 

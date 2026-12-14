@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- `dotfiles/settings.json`: subagent token-efficiency defaults: read-only tool budgets
+  (scout 15/25, reviewer 30/45, researcher/evidence-auditor/oracle 20/35; past the
+  hard limit each agent's search tools are blocked, including web tools and `bash`) and
+  `codex-exec`/`cursor-agent` (+ writer) agents disabled.
+- `dotfiles/subagent-config.json`: pi-subagents config (`forkContext: pruned`,
+  `maxSubagentSpawnsPerSession: 12`); `install-dotfiles.sh` installs it as
+  `extensions/subagent/config.json` (an existing file is merged with `--force`, so
+  local keys are kept), `export-dotfiles.sh` exports only these keys.
+- Subagent delegation rules: `dotfiles/APPEND_SYSTEM.md` gains a "Delegating to
+  subagents" section (scope, effort hint, return size, batched reads), and the
+  `code-review`, `plan-review` and `grilling` skills add scope and size limits
+  to their subagent briefs.
+
 ## [0.2.0] - 2026-12-13
 
 - `dangerous-command-guard`: `rm` of paths this session created (write tool,

@@ -39,11 +39,53 @@
     "agentOverrides": {
       "scout": {
         "model": "anthropic/claude-haiku-5-5",
-        "thinking": "low"
+        "thinking": "low",
+        "toolBudget": {
+          "soft": 15,
+          "hard": 25,
+          "block": ["read", "grep", "find", "ls", "bash"]
+        }
       },
       "reviewer": {
         "model": "anthropic/claude-sonnet-5-5",
-        "thinking": "high"
+        "thinking": "high",
+        "toolBudget": {
+          "soft": 30,
+          "hard": 45
+        }
+      },
+      "researcher": {
+        "toolBudget": {
+          "soft": 20,
+          "hard": 35,
+          "block": ["read", "web_search", "fetch_content", "get_search_content", "source_check"]
+        }
+      },
+      "evidence-auditor": {
+        "toolBudget": {
+          "soft": 20,
+          "hard": 35,
+          "block": ["read", "web_search", "fetch_content", "get_search_content", "source_check"]
+        }
+      },
+      "oracle": {
+        "toolBudget": {
+          "soft": 20,
+          "hard": 35,
+          "block": ["read", "grep", "find", "ls", "bash"]
+        }
+      },
+      "codex-exec": {
+        "disabled": true
+      },
+      "codex-exec-writer": {
+        "disabled": true
+      },
+      "cursor-agent": {
+        "disabled": true
+      },
+      "cursor-agent-writer": {
+        "disabled": true
       }
     }
   },

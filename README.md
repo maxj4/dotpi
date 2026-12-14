@@ -120,7 +120,8 @@ Notes:
 
 `dotfiles/` holds sanitized copies of my `~/.pi/agent` config: `settings.json`
 (models, compaction, the third-party packages I use), `mcp.json`,
-`hermes-memory-config.json`, a generic `APPEND_SYSTEM.md` and example configs
+`hermes-memory-config.json`, `subagent-config.json` (installed as
+`extensions/subagent/config.json`), a generic `APPEND_SYSTEM.md` and example configs
 for `verify-gate` and `handoff`. They are not loaded by `pi install`.
 
 What applying them changes in your setup:
@@ -136,13 +137,23 @@ What applying them changes in your setup:
   `reserveTokens` (800k-900k) assume 1M-token context windows; on smaller
   windows pi would compact far too often, so adjust or remove
   `compaction.modelOverrides`.
+- **Subagents:** `subagents.agentOverrides` sets tool-call budgets on the
+  read-only agents (`scout`, `reviewer`, `researcher`, `evidence-auditor`,
+  `oracle`) and disables `codex-exec`, `cursor-agent` and their `-writer`
+  variants. `subagent-config.json` keeps forked subagent context within
+  64 KiB (Haiku summarizes the overflow) and caps spawns at 12 per session.
+  Every child counts (parallel tasks, chain steps, council advisors), so
+  fan-out workflows hit the cap quickly; raise `maxSubagentSpawnsPerSession`
+  (`0` = unlimited) or grant more with `subagent({ action: "grant-spawn-budget" })`.
 - **System prompt:** `APPEND_SYSTEM.md` adds my working rules (short answers,
-  batch checkpoints, questions via the `questionnaire` tool, handoff hints).
+  batch checkpoints, questions via the `questionnaire` tool, subagent
+  delegation rules, handoff hints).
 - **MCP:** `mcp.json` adds a Playwright browser server that runs via `npx` and
   uses Chrome.
 
 To copy them into `~/.pi/agent` (or `$PI_CODING_AGENT_DIR` if set; existing
-files are never overwritten without `--force`, which backs them up first):
+files are never overwritten without `--force`, which backs them up first;
+`extensions/subagent/config.json` is merged instead, keeping its local keys):
 
 ```bash
 git clone https://github.com/maxj4/dotpi && cd dotpi && scripts/install-dotfiles.sh --dry-run

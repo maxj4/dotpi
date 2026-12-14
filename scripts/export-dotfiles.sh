@@ -11,7 +11,7 @@ SRC="${SRC/#\~/$HOME}"
 DST="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/dotfiles"
 mkdir -p "$DST"
 
-FILES=(settings.json mcp.json hermes-memory-config.json)
+FILES=(settings.json mcp.json hermes-memory-config.json subagent-config.json)
 # temp files are written next to the targets and only moved into place after the check passes
 cleanup() { for f in "${FILES[@]}"; do rm -f "$DST/$f.new"; done; }
 trap cleanup EXIT
@@ -28,6 +28,19 @@ if [ -f "$SRC/settings.json" ]; then
     | if .packages then .packages |= map(select(
         (if type == "string" then . else (.source // "") end) | test($local) | not
       )) else . end' "$SRC/settings.json" | unhome > "$DST/settings.json.new"
+fi
+
+# pi-subagents config: only the shared keys (the file also holds local UI state such as
+# companionSuggestions with workspace paths). Keys missing from the live file are dropped;
+# if none of them is set, nothing is exported (an empty {} would clobber the repo copy).
+SUBAGENT_CFG="$SRC/extensions/subagent/config.json"
+if [ -f "$SUBAGENT_CFG" ]; then
+  jq '{forkContext, maxSubagentSpawnsPerSession} | with_entries(select(.value != null))' \
+    "$SUBAGENT_CFG" | unhome > "$DST/subagent-config.json.new"
+  if [ "$(jq -c . "$DST/subagent-config.json.new")" = "{}" ]; then
+    rm -f "$DST/subagent-config.json.new"
+    echo "export: $SUBAGENT_CFG has no shared keys, skipped" >&2
+  fi
 fi
 
 # plain copies (re-formatted by jq so diffs stay stable)
