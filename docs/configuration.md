@@ -13,7 +13,9 @@ pi's agent directory: `~/.pi/agent/` by default, or the directory set with
 | `protected-paths` | `.env*` files only to list their key names (`env_keys` tool); protects `auth.json` in `~/.pi/agent/` and in the agent directory | always on | - |
 
 Copy an example to the agent directory without the `.example` part and edit it, then
-run `/reload` in pi.
+run `/reload` in pi. For `verify-gate` you can also ask the agent, e.g. "add this
+repo to `~/.pi/agent/verify-gate.json` with its typecheck and lint scripts"; the
+file is read on every check, so no `/reload` is needed.
 
 ## Development
 
