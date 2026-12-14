@@ -33,7 +33,8 @@ Give the reviewer:
 - already-resolved findings to ignore;
 - a read-only boundary;
 - for maintainability findings, the named smell rubric in `../code-smells/SKILL.md`, relative to this skill (cite smells by name instead of vague best practice);
-- a concise structured report requirement.
+- a concise structured report requirement with size limits: findings only, at most ~15 ranked by severity, no restating of the code, ~1-2k tokens; long material goes to a file and only its path is returned;
+- an effort hint (about 20-30 tool calls), and the instruction to batch independent reads/greps in one turn and prefer grep plus ranged reads over full-file reads.
 
 The parent retains authority over interpretation, edits, acceptance, and publication. Do not ask the reviewer to commit, switch branches, deploy, or change files.
 

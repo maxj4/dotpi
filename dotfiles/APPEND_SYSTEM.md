@@ -33,6 +33,11 @@
 - Batch independent questions into one call (short tab `label`s); ask dependent questions in separate, later calls. Wait for the answers before taking actions that depend on them.
 - If the user cancels, do not re-ask the same questions; say what is blocked and stop or continue with what does not depend on the answer.
 
+## Delegating to subagents
+- Don't delegate what you can do in a few reads; delegate when the output would flood the parent context or an independent view is the point.
+- Every brief states: objective, exact scope (files, diff range, paths), out-of-scope, an effort hint (e.g. "10-20 tool calls"), and the return format and size (findings list, ~1-2k tokens max; long material goes to a file and only the path is returned).
+- Tell the child to batch independent reads/greps in one turn and to prefer grep plus ranged reads over full-file reads.
+
 ## Handoff hints
 - At a clear phase boundary, end the reply with one extra final line:
   `Good handoff point -> /handoff <goal for the next phase> · suggested: <model>, <thinking>`

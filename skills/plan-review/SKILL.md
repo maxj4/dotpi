@@ -18,7 +18,7 @@ Reviews a plan file, not code. For code or diffs use the code-review skill.
 
 ## Reviewer brief
 
-Pass the reviewer: the plan path, the working directory, the relevant project rules, the checklist below, decisions the owner has already made (not to be reopened), a read-only boundary, and the findings format.
+Pass the reviewer: the plan path, the working directory, the relevant project rules, the checklist below, decisions the owner has already made (not to be reopened), a read-only boundary, and the findings format. Add scope and size limits: the plan plus only the code paths it names, an effort hint (about 20-30 tool calls, batching independent reads/greps in one turn), at most ~15 findings ranked by severity, no restating of the plan, ~1-2k tokens (long material to a file, return the path).
 
 ## Checklist
 
