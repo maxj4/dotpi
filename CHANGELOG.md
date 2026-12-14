@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 - `dotfiles/settings.json`: subagent token-efficiency defaults: read-only tool budgets
   (scout 15/25, reviewer 30/45, researcher/evidence-auditor/oracle 20/35; past the
   hard limit each agent's search tools are blocked, including web tools and `bash`) and
