@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `git-safety`: no confirmation dialog for pushes to non-main branches or creating a
+  new branch when your typed prompt explicitly asks for it (e.g. "commit and push",
+  "open a PR", "on a feature branch"); negated requests still ask, pushes to
+  `main`/`master` stay blocked. `gh pr merge` now asks for confirmation.
+
 ## [0.3.0] - 2026-12-14
 
 - `dotfiles/settings.json`: subagent token-efficiency defaults: read-only tool budgets

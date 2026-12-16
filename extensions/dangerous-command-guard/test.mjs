@@ -45,7 +45,7 @@ const activateGuard = (await import(pathToFileURL(guardExtensionOutfile).href)).
 const { inspectGitSafety, inspectGitSafetyAll } = await import(pathToFileURL(gitOutfile).href);
 const gitExtension = await import(pathToFileURL(gitExtensionOutfile).href);
 const activateGitSafety = gitExtension.default;
-const { pushesToMain } = gitExtension;
+const { pushesToMain, promptGrants } = gitExtension;
 for (const output of [outfile, guardExtensionOutfile, gitOutfile, gitExtensionOutfile]) fs.unlinkSync(output);
 
 const MUST_INTERVENE = [
@@ -260,6 +260,12 @@ const GIT_MUST_PROMPT = [
   "sh <<'EOF'\ngit checkout main\nEOF",
   "/usr/bin/git checkout main",
   "env GIT_DIR=.git git rebase main",
+  "git switch -c feature/new",
+  "git switch --create feature/new",
+  "gh pr merge 12 --squash",
+  "gh pr merge --auto --delete-branch",
+  "gh pr -R owner/repo merge 12",
+  'bash -c "gh pr merge 12"',
 ];
 
 // git-safety.ts: must stay silent (plain commit is governed by the instruction rule)
@@ -290,6 +296,34 @@ const GIT_MUST_ALLOW = [
   'echo "git push origin main"',
   "git status --short",
   "git diff main...HEAD",
+  "gh pr view 12",
+  "gh pr create --fill",
+  "gh pr merge --help",
+  "gh run view 123 --log-failed",
+  "rg -n 'gh pr merge' docs/",
+];
+
+// git-safety.ts: which prompts grant a dialog-free push / branch creation (prompt intent)
+const PROMPT_GRANTS = [
+  ["change to a feature branch and push your changes there. I will come back to this later. not sure now if i want to add it", { push: true, branch: true }],
+  ["commit and push", { push: true, branch: false }],
+  ["Bitte committen und pushen", { push: true, branch: false }],
+  ["open a PR when done", { push: true, branch: false }],
+  ["create a draft pull request", { push: true, branch: false }],
+  ["mach einen PR auf", { push: true, branch: false }],
+  ["PR erstellen bitte", { push: true, branch: false }],
+  ["neuen Branch anlegen und dort committen", { push: false, branch: true }],
+  ["Don't push yet. Actually, push it", { push: true, branch: false }],
+  ["commit but don't push", { push: false, branch: false }],
+  ["nicht pushen", { push: false, branch: false }],
+  ["pushe es noch nicht", { push: false, branch: false }],
+  ["commit without pushing to a branch", { push: false, branch: false }],
+  ["grill me and push back on the plan", { push: false, branch: false }],
+  ["implement push notifications for the app", { push: false, branch: false }],
+  ["make sure the PR checks pass", { push: false, branch: false }],
+  ["fix the PR review findings", { push: false, branch: false }],
+  ["I already pushed it", { push: false, branch: false }],
+  ["no new branch please", { push: false, branch: false }],
 ];
 
 // pushes that must be hard-blocked as pushes to main (branchOf fakes the current branch)
@@ -359,6 +393,10 @@ for (const cmd of GIT_MUST_ALLOW) {
   const f = inspectGitSafety(cmd);
   if (f) report("expected GIT ALLOW, got prompt", cmd, `${f.kind}: ${f.detail}`);
 }
+for (const [text, expected] of PROMPT_GRANTS) {
+  const got = promptGrants(text);
+  if (got.push !== expected.push || got.branch !== expected.branch) report("prompt grants mismatch", text, `${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`);
+}
 const mainBlocked = (cmd, branch) =>
   inspectGitSafetyAll(cmd).some((f) => f.kind === "push" && pushesToMain(f, CWD, () => branch));
 for (const [cmd, branch] of GIT_MUST_BLOCK_MAIN) {
@@ -411,6 +449,9 @@ function extensionHarness(activate, choices = [], sessionEntries = [], cwd = CWD
     },
     callTool(toolName, input, toolCallId) {
       return handlers.tool_call({ toolName, toolCallId, input }, ctx);
+    },
+    input(text, options = {}) {
+      return handlers.input?.({ text, source: "interactive", ...options }, ctx);
     },
     result(toolCallId, isError = false) {
       return handlers.tool_result?.({ toolCallId, isError });
@@ -487,6 +528,33 @@ if (!gitMainResult?.block || gitMainHarness.selectCount !== 0) {
   report("push to main must block without a popup", "git push origin main", JSON.stringify({ gitMainResult, selectCount: gitMainHarness.selectCount }));
 }
 
+// git-safety.ts prompt intent: a typed request skips the dialog for that run only
+const intentHarness = extensionHarness(activateGitSafety, []);
+const silent = async (cmd) => {
+  const n = intentHarness.selectCount;
+  const r = await intentHarness.call(cmd);
+  return !r?.block && intentHarness.selectCount === n;
+};
+await intentHarness.input("change to a feature branch and push your changes there");
+for (const cmd of ["git switch -c feat/x", "git checkout -b feat/x && git add -A && git commit -m x && git push -u origin HEAD"]) {
+  if (!(await silent(cmd))) report("requested branch creation/push must not prompt", cmd, `selectCount=${intentHarness.selectCount}`);
+}
+if (!intentHarness.notifications.at(-1)?.message.includes("your prompt asked for it")) report("granted op must notify", "git push", JSON.stringify(intentHarness.notifications));
+for (const cmd of ["git switch main", "git switch -c feat/y && git rebase main", "gh pr merge 3"]) {
+  if (await silent(cmd)) report("ops outside the grant must still prompt", cmd, "silent");
+}
+const mainWithGrant = await intentHarness.call("git push origin main");
+if (!mainWithGrant?.block) report("push to main must block even when requested", "git push origin main", JSON.stringify(mainWithGrant));
+await intentHarness.input("looks good, thanks");
+if (await silent("git push origin feat/x")) report("grant must reset on the next idle prompt", "git push origin feat/x", "silent");
+await intentHarness.input("and push it", { streamingBehavior: "steer" });
+if (!(await silent("git push origin feat/x"))) report("steer message must add a grant", "git push origin feat/x", "prompted");
+await intentHarness.input("summarize the diff");
+await intentHarness.input("push everything", { source: "extension" });
+if (await silent("git push origin feat/x")) report("non-interactive input must not grant", "git push origin feat/x", "silent");
+await intentHarness.input("commit but don't push");
+if (await silent("git push origin feat/x")) report("negated request must not grant", "git push origin feat/x", "silent");
+
 // session-created paths: deleting what this session created is temp cleanup (rule 6), nothing else is
 const createdDir = fs.mkdtempSync(path.join(HOME, ".guard-created-test-"));
 try {
@@ -556,7 +624,7 @@ try {
   fs.rmSync(createdDir, { recursive: true, force: true });
 }
 
-const handlerCases = 11 + 17 + 12;
+const handlerCases = 11 + 17 + 12 + PROMPT_GRANTS.length + 12;
 const gitCases = GIT_MUST_PROMPT.length + GIT_MUST_ALLOW.length + GIT_MUST_BLOCK_MAIN.length + GIT_MUST_NOT_BLOCK_MAIN.length;
 const total = MUST_INTERVENE.length + MUST_ALLOW.length + MUST_REWRITE.length + gitCases + handlerCases;
 say(

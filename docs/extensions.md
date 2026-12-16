@@ -48,9 +48,16 @@ heredocs fed to a shell are analyzed recursively.
 
 Asks before switching branches, history rewrites (`commit --amend`, `rebase`,
 `branch -D`), commit-creating commands (`merge`, `cherry-pick`, `revert`, `am`),
-worktree discards (`restore`, `checkout -- <paths>`) and every `git push`. Pushes to
-`main`/`master` are always blocked. Plain `git commit` is not gated - leave that
-to your own instructions. Uses the guard's lexer, so `git -C dir ...`, chains and
+worktree discards (`restore`, `checkout -- <paths>`), every `git push` and
+`gh pr merge`. Pushes to `main`/`master` are always blocked. Plain `git commit` is
+not gated - leave that to your own instructions.
+
+If your typed prompt explicitly asks for it ("push", "pushen", "open a PR", "PR
+erstellen", "... on a feature branch"), pushes to non-main branches and creating a
+new branch (`switch -c`, `checkout -b`) run without the dialog for that run; a
+notification shows instead. Negated requests ("don't push", "nicht pushen") don't
+count, only interactive input counts (not the model or other extensions), and the
+next prompt resets it. Everything else keeps its dialog. Uses the guard's lexer, so `git -C dir ...`, chains and
 `bash -c` are seen. Needs `dangerous-command-guard/` on disk (imports its
 analysis), but not the guard extension itself enabled.
 

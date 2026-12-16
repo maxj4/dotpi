@@ -21,7 +21,7 @@ Token savers: `handoff` (fresh, focused sessions instead of ever-growing ones),
 | Type | Name | What it does |
 | --- | --- | --- |
 | Extension | `dangerous-command-guard` | Asks before destructive bash (`rm -rf` outside temp dirs, `sudo`, force-push, `curl \| sh`, printing secrets, ...); parses commands instead of regex-matching text |
-| Extension | `git-safety` | Asks before branch switches, history rewrites and pushes; never pushes to `main`/`master` |
+| Extension | `git-safety` | Asks before branch switches, history rewrites, pushes and `gh pr merge` (skips the push/new-branch dialog when your prompt asks for it); never pushes to `main`/`master` |
 | Extension | `protected-paths` | Keeps `.env` contents and other secret files out of the conversation (`env_keys` tool lists names only) |
 | Extension | `bash-watchdog` | Default timeout for bash calls without one |
 | Extension | `verify-gate` | Runs a project's checks after the agent edited files, before it may finish |
