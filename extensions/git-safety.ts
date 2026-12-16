@@ -14,9 +14,9 @@
  *
  * Prompt intent (added 2026-12): when the user's latest *typed* prompt clearly asks for it, the dialog is
  * skipped for that run (a notification is shown instead):
- *  - "push", "pushen", "open/create a PR", "PR erstellen" ... -> pushes to non-main branches;
+ *  - "push", "open/create a PR", "raise a pull request" ... -> pushes to non-main branches;
  *  - "branch" (e.g. "on a feature branch") -> creating a new branch (`switch -c`, `checkout -b`) only.
- * Negated clauses ("don't push", "nicht pushen", "push noch nicht") grant nothing. Only `input` events from
+ * Negated clauses ("don't push", "no PR", "push it not yet") grant nothing. Only `input` events from
  * the interactive source count, so the model or other extensions cannot grant themselves permission.
  * A new idle prompt replaces the grants; steer/follow-up messages add to them. Pushes to main/master,
  * history rewrites, discards, branch switches and `gh pr merge` always keep their dialog/block.
@@ -76,20 +76,19 @@ export interface PromptGrants {
 
 const NO_GRANTS: PromptGrants = { push: false, branch: false };
 
-/** Letter-bounded pattern (JS `\b` does not treat umlauts as word characters). */
+/** Case-insensitive pattern bounded by non-letters/digits. */
 const word = (body: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, "iu");
 
 const PUSH_INTENT = [
-  word("push|pushen|pushe|pusht"),
-  word("(?:open|create|make|raise|file|submit|erstell\\p{L}*|öffne\\p{L}*|mach\\p{L}*)\\s+(?:(?:a|an|the|new|draft|ein|einen|neuen|den)\\s+){0,2}(?:prs?|pull[- ]requests?)"),
-  word("(?:prs?|pull[- ]requests?)\\s+(?:\\p{L}+\\s+){0,2}(?:erstellen|aufmachen|öffnen|anlegen|machen)"),
+  word("push"),
+  word("(?:open|create|make|raise|file|submit)\\s+(?:(?:a|an|the|new|draft)\\s+){0,2}(?:prs?|pull[- ]requests?)"),
 ];
 /** "push" used as a noun or idiom, not as the git operation. */
 const NOT_GIT_PUSH = word(
-  "push(?:e|en)?\\s+back|pushback|push[- ]?(?:notifications?|benachrichtigung\\p{L}*|messages?|nachricht\\p{L}*|service|api|tokens?|subscriptions?)",
+  "push\\s+back|pushback|push[- ]?(?:notifications?|messages?|service|api|tokens?|subscriptions?)",
 );
 const BRANCH_INTENT = /(?<![\p{L}\p{N}])(?:feature[- ]?)?branch/iu;
-const NEGATION = word("don'?t|do not|never|no|not|without|nicht|kein\\p{L}*|nie|ohne");
+const NEGATION = word("don'?t|do not|never|no|not|without");
 
 /** True if `pattern` matches the clause without a negation before it or within four words after it. */
 function affirmed(clause: string, pattern: RegExp): boolean {
