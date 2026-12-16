@@ -41,6 +41,7 @@ Token savers: `handoff` (fresh, focused sessions instead of ever-growing ones),
 | Skill | `wizard` | Generates a bash wizard for manual setup steps; secrets never pass through the agent |
 | Skill | `prototype` | Throwaway logic demo or switchable UI variants to settle a design question |
 | Skill | `retro` | Session retrospective: suggests improvements to instructions, skills, memory and checks (`/skill:retro`) |
+| Skill | `wiki` | LLM-maintained project knowledge wiki in `docs/wiki/`: ingest sources, query, lint |
 | Skill | `writing-for-agents` | Style guide for skills and agent instruction files (`/skill:writing-for-agents`) |
 | Prompt | `/next-batch <plan> [batch]` | Continue a multi-batch plan in a fresh session |
 | Theme | `catppuccin-mocha` | Catppuccin Mocha colors |

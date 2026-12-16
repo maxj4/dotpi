@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- New `wiki` skill: maintain an LLM-written, interlinked project knowledge wiki in
+  `docs/wiki/` (setup, ingest, query, lint), after Karpathy's "LLM Wiki" pattern.
+
 ## [0.3.0] - 2026-12-14
 
 - `dotfiles/settings.json`: subagent token-efficiency defaults: read-only tool budgets
