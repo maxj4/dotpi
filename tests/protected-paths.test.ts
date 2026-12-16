@@ -97,6 +97,15 @@ answers = [undefined as any]; assert.equal((await call(ev("edit", { path: ".env.
 answers = ["Yes, allow"]; assert.equal(await call(ev("edit", { path: ".env.local" }), tui), undefined);
 answers = ["Yes, run it"]; assert.equal(await call(ev("bash", { command: "cat .env.local" }), tui), undefined);
 assert.equal(await call(ev("bash", { command: "npm run lint" }), tui), undefined);
+// the dialog and block hint name the secret a glob can reach, and the hint fits the file type
+assert.deepEqual(bashSecretRefs("jq . ~/.pi/agent/*.json", W, H), ["~/.pi/agent/*.json (can match pi's auth.json)"]);
+answers = ["No, block it"];
+const authBlock = await call(ev("bash", { command: "rg -l x ~/.pi/agent/*.json" }), tui);
+assert.match(asked.at(-1)!, /can match pi's auth\.json/);
+assert.match(authBlock.reason, /rg -g '!auth\.json'/);
+assert.doesNotMatch(authBlock.reason, /env_keys/);
+assert.match((await call(ev("bash", { command: "cat .env.local" }), headless)).reason, /env_keys/);
+assert.ok(tool.promptGuidelines.some((g: string) => g.includes("auth.json")));
 
 // symlink to a secret file is caught
 const d = mkdtempSync(join(tmpdir(), "pp-")); writeFileSync(join(d, ".env.local"), "SECRET_A=hunter2\nEMPTY=\n"); symlinkSync(join(d, ".env.local"), join(d, "notes.txt"));

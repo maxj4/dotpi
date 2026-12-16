@@ -179,9 +179,10 @@ export function bashSecretRefs(command: string, cwd: string = process.cwd(), hom
             const abs = resolveToolPath(path, dir, home);
             // Symlinks count as their target (`cd ~/link-to-agent && cat auth.json`, a link to .env.local).
             const real = realOrSelf(abs);
-            if (auths.includes(abs) || realAuths.includes(real)) add(word);
+            // Name the file when the word doesn't (symlink, glob), so the dialog says what is at stake.
+            if (auths.includes(abs) || realAuths.includes(real)) add(basename(word) === "auth.json" ? word : `${word} (pi's auth.json)`);
             // Any glob, quoted or not: a prompt on `ls '~/.pi/agent/*'` is cheap, a printed auth.json is not.
-            else if (globChar !== -1 && (auths.some((a) => globRegex(abs).test(a)) || realAuths.some((a) => globRegex(realGlobPrefix(abs)).test(a)))) add(word);
+            else if (globChar !== -1 && (auths.some((a) => globRegex(abs).test(a)) || realAuths.some((a) => globRegex(realGlobPrefix(abs)).test(a)))) add(`${word} (can match pi's auth.json)`);
             else if (real !== abs && isEnvFileName(basename(real))) add(word);
           }
         }
@@ -933,15 +934,18 @@ export default function (pi: ExtensionAPI) {
       const refs = [...bashSecretRefs(command, ctx.cwd), ...bashSweepRefs(command, ctx.cwd)];
       if (refs.length === 0) return undefined;
       const shown = command.length > 300 ? `${command.slice(0, 297)}...` : command;
+      const hint = refs.some((r) => r.includes("auth.json"))
+        ? "Never read pi's auth.json (pi's API keys/tokens): name the files you need, or exclude it (rg -g '!auth.json', grep --exclude=auth.json)."
+        : "Use env_keys to check which variables are set; never print secret values. For searches, exclude .env files (grep --exclude='.env*', rg -g '!.env*').";
       if (!ctx.hasUI) {
-        return block(`Command references a secret file (${refs.join(", ")}); blocked because no UI is available for confirmation. Use env_keys to inspect .env files.`);
+        return block(`Command may read a secret file (${refs.join(", ")}); blocked because no UI is available for confirmation. ${hint}`);
       }
       const choice = await ctx.ui.select(
-        `🔑 Command references a secret file (${refs.join(", ")})\n\n  ${shown}\n\nIts output goes into the conversation. Allow?`,
+        `🔑 Command may read a secret file:\n  ${refs.join("\n  ")}\n\nCommand:\n  ${shown}\n\nSecret values could end up in the conversation. Allow?`,
         ["Yes, run it", "No, block it"],
       );
       if (choice !== "Yes, run it") {
-        return block(`Blocked by user: command references a secret file (${refs.join(", ")}). Use env_keys to check which variables are set; never print secret values. For searches, exclude .env files (grep --exclude='.env*', rg -g '!.env*').`);
+        return block(`Blocked by user: command may read a secret file (${refs.join(", ")}). ${hint}`);
       }
       return undefined;
     }
@@ -995,6 +999,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "List variable names in a .env file and whether each is set, without revealing values",
     promptGuidelines: [
       "Use env_keys to inspect .env files (.env, .env.local, ...); read and grep are blocked on them, and secret values must never be printed.",
+      "pi's credentials live in ~/.pi/agent/auth.json: never read it, and never glob or search ~/.pi/agent broadly (name the files you need, or exclude it with rg -g '!auth.json').",
     ],
     parameters: {
       type: "object",
