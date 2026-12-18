@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `dangerous-command-guard`, `git-safety`: confirmation dialogs show the part of the
+  command that triggered them (also inside `bash -c`, `$(...)`, heredocs) and only a
+  one-line, truncated preview of a long multi-line command; `rm` details show the
+  resolved path after a `cd`.
 - `git-safety`: no confirmation dialog for pushes to non-main branches or creating a
   new branch when your typed prompt explicitly asks for it (e.g. "commit and push",
   "open a PR", "on a feature branch"); negated requests still ask, pushes to

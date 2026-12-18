@@ -28,6 +28,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { flaggedText, fullCommandPreview } from "./dangerous-command-guard/display.ts";
 import { inspectGitSafetyAll, type GitSafetyFinding } from "./dangerous-command-guard/git-safety-analysis.ts";
 
 const ALLOW = "Yes, go ahead";
@@ -110,6 +111,27 @@ export function promptGrants(text: string): PromptGrants {
   return grants;
 }
 
+/** Dialog text: each pending operation with the part of the command that triggers it. */
+export function confirmationPrompt(pending: GitSafetyFinding[], command: string): string {
+  const first = pending[0];
+  const seen = new Set<string>();
+  const items = pending.flatMap((f) => {
+    const key = `${f.label}\0${f.detail}\0${f.source ?? ""}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [`  ${iconFor(f)} ${f.label} - ${f.detail}`, flaggedText(f.source, command, "      ")];
+  });
+  const preview = fullCommandPreview(pending.map((f) => f.source), command);
+  return [
+    `${iconFor(first)} ${first.label} requested - confirmation required:`,
+    "",
+    ...items,
+    ...(preview ? ["", preview] : []),
+    "",
+    "Proceed?",
+  ].join("\n");
+}
+
 export function grantedByPrompt(finding: GitSafetyFinding, grants: PromptGrants): boolean {
   if (finding.kind === "push") return grants.push;
   if (finding.kind === "branch") return grants.branch && finding.createsBranch === true;
@@ -150,7 +172,6 @@ export default function (pi: ExtensionAPI) {
     }
 
     const first = pending[0];
-    const summary = [...new Set(pending.map((f) => `${iconFor(f)} ${f.label} - ${f.detail}`))].join("\n  ");
 
     if (!ctx.hasUI) {
       return {
@@ -159,10 +180,7 @@ export default function (pi: ExtensionAPI) {
       };
     }
 
-    const choice = await ctx.ui.select(
-      `${iconFor(first)} ${first.label} requested - confirmation required:\n\n  ${summary}\n\nCommand:\n  ${command}\n\nProceed?`,
-      [ALLOW, BLOCK],
-    );
+    const choice = await ctx.ui.select(confirmationPrompt(pending, command), [ALLOW, BLOCK]);
 
     if (choice !== ALLOW) {
       return { block: true, reason: `${first.label} cancelled by user.` };

@@ -50,6 +50,9 @@ export interface Segment {
   heredocs: string[];
   /** Inner text of every $(...) / `...` found in this segment. */
   substitutions: string[];
+  /** `[start, end)` offsets of this segment in the lexed string (operators and heredoc bodies excluded). */
+  start: number;
+  end: number;
 }
 
 interface HeredocHeader {
@@ -232,8 +235,8 @@ interface LexState {
   pendingHeredocs: HeredocHeader[];
 }
 
-function newSegment(connector: string | null, depth: number): Segment {
-  return { connector, depth, tokens: [], redirects: [], heredocs: [], substitutions: [] };
+function newSegment(connector: string | null, depth: number, start = 0): Segment {
+  return { connector, depth, tokens: [], redirects: [], heredocs: [], substitutions: [], start, end: start };
 }
 
 /** True once every character of the command has been consumed. */
@@ -268,11 +271,18 @@ function endToken(s: LexState): void {
   s.hasToken = false;
 }
 
-function endSegment(s: LexState, nextConnector: string | null): void {
+/** Close the current segment at source offset `end`; the next one starts at `nextStart`. */
+function endSegment(s: LexState, nextConnector: string | null, end: number, nextStart: number): void {
   endToken(s);
   const { tokens, redirects, heredocs, substitutions } = s.seg;
+  s.seg.end = end;
   if (tokens.length || redirects.length || heredocs.length || substitutions.length) s.segments.push(s.seg);
-  s.seg = newSegment(nextConnector, s.depth);
+  s.seg = newSegment(nextConnector, s.depth, nextStart);
+}
+
+/** Source text of `segments[first..last]`, trimmed (e.g. a whole `a | b` pipeline). */
+export function segmentSource(src: string, first: Segment, last: Segment = first): string {
+  return src.slice(first.start, last.end).trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -385,7 +395,7 @@ const HANDLERS: CharHandler[] = [
     matches: (s, c) => c === "(" && !s.hasToken,
     handle: (s) => {
       s.depth += 1;
-      endSegment(s, "(");
+      endSegment(s, "(", s.i, s.i + 1);
       s.i++;
     },
   },
@@ -394,7 +404,7 @@ const HANDLERS: CharHandler[] = [
     matches: (_s, c) => c === ")",
     handle: (s) => {
       s.depth = Math.max(0, s.depth - 1);
-      endSegment(s, ")");
+      endSegment(s, ")", s.i, s.i + 1);
       s.i++;
     },
   },
@@ -403,6 +413,7 @@ const HANDLERS: CharHandler[] = [
     handle: (s, c) => {
       const doubled = (c === "|" && s.src[s.i + 1] === "|") || (c === "&" && s.src[s.i + 1] === "&");
       const op = doubled ? c + c : c;
+      const opStart = s.i;
       s.i += doubled ? 2 : 1;
 
       if (c === "\n" && s.pendingHeredocs.length) {
@@ -411,7 +422,7 @@ const HANDLERS: CharHandler[] = [
         s.pendingHeredocs = [];
         s.i = next;
       }
-      endSegment(s, op === "\n" ? null : op);
+      endSegment(s, op === "\n" ? null : op, opStart, s.i);
     },
   },
   {
@@ -452,6 +463,6 @@ export function lex(command: string): Segment[] {
     }
   }
 
-  endSegment(s, null);
+  endSegment(s, null, s.src.length, s.src.length);
   return s.segments;
 }
