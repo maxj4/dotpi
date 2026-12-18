@@ -2,7 +2,8 @@
  * Derived from pi (https://github.com/earendil-works/pi), examples/extensions/questionnaire.ts.
  * Copyright (c) 2026 Earendil Inc. Licensed under the MIT License;
  * see THIRD_PARTY_NOTICES.md in the repository root.
- * Changes: emits herdr:blocked events while the dialog is open.
+ * Changes: emits herdr:blocked events while the dialog is open; required `context`
+ * field shown above the questions and in the transcript.
  */
 
 /**
@@ -11,8 +12,11 @@
  * Single question: simple options list
  * Multiple questions: tab bar navigation between questions
  *
- * Local copy of pi 1.6.0 examples/extensions/questionnaire.ts. Local change:
- * emits herdr:blocked while the dialog is open (no-op without Herdr).
+ * Local copy of pi 1.6.0 examples/extensions/questionnaire.ts. Local changes:
+ * emits herdr:blocked while the dialog is open (no-op without Herdr); a required
+ * top-level `context` (what the user needs to know to answer) is rendered above
+ * the questions and in the tool call line, because the user cannot see the
+ * model's reasoning.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -53,6 +57,7 @@ interface Answer {
 }
 
 interface QuestionnaireResult {
+	context?: string;
 	questions: Question[];
 	answers: Answer[];
 	cancelled: boolean;
@@ -78,6 +83,10 @@ const QuestionSchema = Type.Object({
 });
 
 const QuestionnaireParams = Type.Object({
+	context: Type.String({
+		description:
+			"Shown above the questions. The user cannot see your reasoning, only visible chat and this field. 1-5 short lines: what you found, why it matters, what depends on the answer. Define every file, finding, term, number or option name the questions mention unless it is already in visible chat.",
+	}),
 	questions: Type.Array(QuestionSchema, { description: "Questions to ask the user" }),
 });
 
@@ -105,6 +114,12 @@ export default function questionnaire(pi: ExtensionAPI) {
 			}
 			if (params.questions.length === 0) {
 				return errorResult("Error: No questions provided");
+			}
+			const context = typeof params.context === "string" ? params.context.trim() : "";
+			if (!context) {
+				return errorResult(
+					"Error: `context` is required: state what the user needs to know to answer (they cannot see your reasoning).",
+				);
 			}
 
 			// Normalize questions with defaults
@@ -148,7 +163,7 @@ export default function questionnaire(pi: ExtensionAPI) {
 				}
 
 				function submit(cancelled: boolean) {
-					done({ questions, answers: Array.from(answers.values()), cancelled });
+					done({ context, questions, answers: Array.from(answers.values()), cancelled });
 				}
 
 				function currentQuestion(): Question | undefined {
@@ -302,6 +317,12 @@ export default function questionnaire(pi: ExtensionAPI) {
 
 					lines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
+					// Context (always visible, the user cannot see the model's reasoning)
+					for (const line of context.split("\n")) {
+						addWrappedWithPrefix(" ", theme.fg("muted", line));
+					}
+					lines.push("");
+
 					// Tab bar (multi-question only)
 					if (isMulti) {
 						const tabs: string[] = ["← "];
@@ -434,6 +455,11 @@ export default function questionnaire(pi: ExtensionAPI) {
 			text += theme.fg("muted", `${count} question${count !== 1 ? "s" : ""}`);
 			if (labels) {
 				text += theme.fg("dim", ` (${labels})`);
+			}
+			// Keep the context in the transcript after the dialog closes.
+			const context = typeof args.context === "string" ? args.context.trim() : "";
+			if (context) {
+				text += `\n${theme.fg("muted", context)}`;
 			}
 			return new Text(text, 0, 0);
 		},

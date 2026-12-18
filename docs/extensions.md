@@ -120,8 +120,10 @@ questions before finalizing a plan and uses `web_search`/`fetch_content` (from
 ### questionnaire
 
 Tool for asking the user one or several multiple-choice questions (tabbed for
-several). From pi's examples; this copy emits `herdr:blocked` events while the
-dialog is open (no effect unless another extension listens for them).
+several). From pi's examples; this copy requires a `context` field (what you need
+to know to answer, since the model's reasoning is not visible to you), shown above
+the questions and kept in the transcript, and emits `herdr:blocked` events while
+the dialog is open (no effect unless another extension listens for them).
 
 ### bookmark
 
