@@ -18,7 +18,7 @@
 
 import { basename, resolve } from "node:path";
 import { effectiveArgv } from "./analysis.ts";
-import { lex, type Token } from "./lexer.ts";
+import { lex, segmentSource, type Token } from "./lexer.ts";
 
 export type GitSafetyKind = "commit" | "branch" | "history" | "discard" | "push" | "pr-merge";
 
@@ -44,6 +44,8 @@ export interface GitSafetyFinding {
   push?: GitPushInfo;
   /** `git switch -c` / `git checkout -b`: creates a new branch from HEAD (worktree changes are carried over). */
   createsBranch?: boolean;
+  /** Source text of the git/gh invocation (innermost payload for `sh -c`, `eval`, `$(...)`, heredocs). */
+  source?: string;
 }
 
 interface GitInvocation {
@@ -325,7 +327,7 @@ function inspectNested(command: string, depth: number, out: GitSafetyFinding[]):
     }
 
     const direct = name === "gh" ? classifyGh(argv) : classifyGit(argv);
-    if (direct) out.push(direct);
+    if (direct) out.push({ ...direct, source: segmentSource(command, segment) });
   }
 }
 

@@ -18,7 +18,7 @@
 import { tmpdir, homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, resolve, sep, basename, dirname } from "node:path";
-import { lex, type Segment, type Token } from "./lexer.ts";
+import { lex, segmentSource, type Segment, type Token } from "./lexer.ts";
 
 export type Verdict = "allow" | "prompt" | "rewrite";
 
@@ -28,6 +28,20 @@ export interface Finding {
   verdict: Verdict;
   /** Why it was allowed or why it needs confirmation. */
   detail: string;
+  /**
+   * Source text of the pipeline that triggered the finding (innermost payload for `sh -c`, `eval`,
+   * `$(...)` and heredocs), so a confirmation can show the offending part of a long command.
+   */
+  source?: string;
+}
+
+/** Source of the whole `|` pipeline containing `segments[idx]`. */
+function pipelineSource(command: string, segments: Segment[], idx: number): string {
+  let first = idx;
+  while (first > 0 && segments[first].connector === "|") first--;
+  let last = idx;
+  while (segments[last + 1]?.connector === "|") last++;
+  return segmentSource(command, segments[first], segments[last]);
 }
 
 export interface AnalyzeOptions {
@@ -547,11 +561,12 @@ const ruleRm: SegmentRule = (c) => {
       ];
     }
     if (!rmTargetContained(target, resolved, c.state)) {
+      const shown = resolved === target ? `\`${target}\`` : `\`${target}\` (= ${resolved})`;
       return [
         findingFor(
           "rm",
           "prompt",
-          `target \`${target}\` is outside the allowed roots (${c.state.roots.join(", ")}) or protected`,
+          `target ${shown} is outside the allowed roots (${c.state.roots.join(", ")}) or protected`,
         ),
       ];
     }
@@ -867,6 +882,8 @@ export function analyze(command: string, opts: AnalyzeOptions, depth = 0): Findi
     for (const rule of SEGMENT_RULES) {
       const result = rule(c);
       if (result) {
+        // Findings from a recursed payload keep their (more precise) inner source.
+        for (const f of result) f.source ??= pipelineSource(command, segments, idx);
         findings.push(...result);
         return;
       }

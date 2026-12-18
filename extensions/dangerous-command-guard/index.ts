@@ -89,11 +89,11 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { analyze, approvalKey, containmentRoots, createdRoot, inspect, RULE_LABELS, type Finding } from "./analysis.ts";
+import { flaggedText, fullCommandPreview } from "./display.ts";
 
 const ALLOW_ONCE = "Yes, run it";
 const ALLOW_ALWAYS = "Yes, and don't ask again this session";
 const BLOCK = "No, block it";
-const MAX_DISPLAY = 400;
 const AUDIT_TYPE = "safety-confirmation";
 
 interface SafetyAuditRecord {
@@ -150,19 +150,25 @@ function explainReport(command: string, findings: Finding[], intervention: Findi
     `Verdict: ${verdict}`,
     "",
     ...(findings.length
-      ? ["Findings:", ...findings.map((f) => `  [${f.verdict}] ${f.label} - ${f.detail}`)]
+      ? ["Findings:", ...findings.map((f) => `  [${f.verdict}] ${f.label} - ${f.detail}${f.source ? `\n      ${f.source.replace(/\s+/g, " ")}` : ""}`)]
       : ["No rule matched."]),
   ].join("\n");
 }
 
-function confirmationPrompt(finding: Finding, command: string): string {
-  const shown = command.length > MAX_DISPLAY ? command.slice(0, MAX_DISPLAY - 3) + "..." : command;
-  return (
-    `⚠️  Dangerous command detected\n\n` +
-    `Reason: ${finding.label}\n` +
-    `Detail: ${finding.detail}\n\n` +
-    `Command:\n  ${shown}\n\nAllow execution?`
-  );
+export function confirmationPrompt(finding: Finding, command: string): string {
+  const preview = fullCommandPreview([finding.source], command);
+  return [
+    `⚠️  Dangerous command detected`,
+    "",
+    `Reason: ${finding.label}`,
+    `Detail: ${finding.detail}`,
+    "",
+    preview ? "Flagged part:" : "Command:",
+    flaggedText(finding.source, command),
+    ...(preview ? ["", preview] : []),
+    "",
+    "Allow execution?",
+  ].join("\n");
 }
 
 export default function (pi: ExtensionAPI) {
