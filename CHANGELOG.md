@@ -6,6 +6,9 @@
   new branch when your typed prompt explicitly asks for it (e.g. "commit and push",
   "open a PR", "on a feature branch"); negated requests still ask, pushes to
   `main`/`master` stay blocked. `gh pr merge` now asks for confirmation.
+- `protected-paths`: the bash confirmation names the secret at stake (e.g. "can match
+  pi's auth.json" for a glob), block hints fit the file type, and a prompt guideline
+  tells the model not to glob or search `~/.pi/agent` broadly.
 
 ## [0.3.0] - 2026-12-14
 
