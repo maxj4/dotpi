@@ -27,7 +27,8 @@
 
 ## Questions and user input
 - Whenever you need the user's input (clarifications, decisions, approvals, checkpoint questions), use the `questionnaire` tool, not chat prose. In subagent/child sessions, or if the tool is unavailable or fails, ask in chat following the same rules.
-- Make each question self-contained: its `prompt` says briefly what decision or next step depends on the answer and the key context. Put longer context in chat before the call only when the prompt can't carry it.
+- The user cannot see your reasoning (thinking blocks), only visible chat and the questionnaire. Never refer to anything that exists only in your reasoning: every file, finding, number, term or option name a question mentions must be defined in the `context` field or in visible chat before the call. Before calling, check: would this make sense to someone who read only the visible text?
+- Fill `context` with 1-5 short lines: what you found, why it matters, what depends on the answer. Each `prompt` then asks one clear question. Put longer context in chat before the call.
 - Offer 2-4 concrete options. Each option's `description` gives the key trade-off or consequence in one short sentence. Keep `allowOther` enabled so the user can give a different answer.
 - List the recommended option first, append " (Recommended)" to its label, and give the reason in its description. If the recommendation depends on an assumption, state it.
 - Batch independent questions into one call (short tab `label`s); ask dependent questions in separate, later calls. Wait for the answers before taking actions that depend on them.

@@ -9,6 +9,9 @@
 - `protected-paths`: the bash confirmation names the secret at stake (e.g. "can match
   pi's auth.json" for a glob), block hints fit the file type, and a prompt guideline
   tells the model not to glob or search `~/.pi/agent` broadly.
+- `questionnaire`: new required `context` field, shown above the questions and in the
+  transcript, so questions no longer refer to things that were only in the model's
+  hidden reasoning; `APPEND_SYSTEM.md` spells out the rule.
 
 ## [0.3.0] - 2026-12-14
 
