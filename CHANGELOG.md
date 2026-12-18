@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
 - `dangerous-command-guard`, `git-safety`: confirmation dialogs show the part of the
   command that triggered them (also inside `bash -c`, `$(...)`, heredocs) and only a
   one-line, truncated preview of a long multi-line command; `rm` details show the
