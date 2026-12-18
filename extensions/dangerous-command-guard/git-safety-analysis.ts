@@ -8,7 +8,8 @@
  *    main or master (explicit refspec, --all/--mirror, or a branch-dependent refspec while on
  *    main/master; master added 2026-11 for repos whose default branch is master);
  *  - `git branch -D` / `--delete --force` and worktree `git restore` are flagged;
- *  - `git reset --hard` / `git clean -f` stay with the guard's git-discard rule.
+ *  - `git reset --hard` / `git clean -f` stay with the guard's git-discard rule;
+ *  - `gh pr merge` is flagged (it lands commits on the PR's base branch, usually main).
  *
  * Detection walks lexed shell segments, so `git -C dir checkout x`, chains,
  * `bash -c "..."`, `eval`, heredocs to shells and `$(...)` are all seen, while
@@ -19,7 +20,7 @@ import { basename, resolve } from "node:path";
 import { effectiveArgv } from "./analysis.ts";
 import { lex, type Token } from "./lexer.ts";
 
-export type GitSafetyKind = "commit" | "branch" | "history" | "discard" | "push";
+export type GitSafetyKind = "commit" | "branch" | "history" | "discard" | "push" | "pr-merge";
 
 export interface GitPushInfo {
   /** Refspec arguments after the remote (empty = push current branch). */
@@ -41,6 +42,8 @@ export interface GitSafetyFinding {
   label: string;
   detail: string;
   push?: GitPushInfo;
+  /** `git switch -c` / `git checkout -b`: creates a new branch from HEAD (worktree changes are carried over). */
+  createsBranch?: boolean;
 }
 
 interface GitInvocation {
@@ -78,7 +81,7 @@ const SUBCOMMAND_VALUE_OPTIONS = {
   revert: new Set(["-m", "--mainline", "-s", "--strategy", "-X", "--strategy-option"]),
   rebase: new Set(["--onto", "--exec", "-x", "--strategy", "-s", "--strategy-option", "-X"]),
   checkout: new Set(["-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"]),
-  switch: new Set(["-c", "-C", "--orphan"]),
+  switch: new Set(["-c", "-C", "--create", "--force-create", "--orphan"]),
   restore: new Set(["-s", "--source", "--pathspec-from-file"]),
   push: new Set(["--repo", "-o", "--push-option", "--receive-pack", "--exec"]),
 } satisfies Record<string, Set<string>>;
@@ -239,6 +242,9 @@ function classifyGit(argv: Token[]): GitSafetyFinding | null {
   }
 
   if (subcommand === "switch") {
+    if (hasAny(options, "-c", "-C", "--create", "--force-create")) {
+      return { kind: "branch", label: "Git branch create", detail: "creates and checks out a new branch", createsBranch: true };
+    }
     return { kind: "branch", label: "Git branch switch", detail: "changes the checked-out branch" };
   }
 
@@ -249,6 +255,9 @@ function classifyGit(argv: Token[]): GitSafetyFinding | null {
         label: "Git checkout of paths",
         detail: "may overwrite uncommitted worktree changes",
       };
+    }
+    if (hasAny(options, "-b", "-B")) {
+      return { kind: "branch", label: "Git branch create", detail: "creates and checks out a new branch", createsBranch: true };
     }
     return {
       kind: "branch",
@@ -275,6 +284,16 @@ function classifyGit(argv: Token[]): GitSafetyFinding | null {
   }
 
   return null;
+}
+
+/** `gh pr merge` (any flags, incl. `--auto`); `--help` and every other gh command stay silent. */
+function classifyGh(argv: Token[]): GitSafetyFinding | null {
+  const args = argv.slice(1).map((token) => token.value);
+  if (args.some((arg) => arg === "--help" || arg === "-h")) return null;
+  // Positional words, skipping the value of `-R/--repo` (allowed between `pr` and `merge`).
+  const words = args.filter((arg, i) => !arg.startsWith("-") && args[i - 1] !== "-R" && args[i - 1] !== "--repo");
+  if (words[0]?.toLowerCase() !== "pr" || words[1]?.toLowerCase() !== "merge") return null;
+  return { kind: "pr-merge", label: "GitHub PR merge", detail: "merges a pull request into its base branch (usually main)" };
 }
 
 function inspectNested(command: string, depth: number, out: GitSafetyFinding[]): void {
@@ -305,7 +324,7 @@ function inspectNested(command: string, depth: number, out: GitSafetyFinding[]):
       continue;
     }
 
-    const direct = classifyGit(argv);
+    const direct = name === "gh" ? classifyGh(argv) : classifyGit(argv);
     if (direct) out.push(direct);
   }
 }
