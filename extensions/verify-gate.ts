@@ -15,6 +15,7 @@
  *     "enabled": true,
  *     "maxFixRounds": 2,
  *     "outputTailLines": 60,
+ *     "headless": false,
  *     "projects": {
  *       "/abs/path/to/project": {
  *         "checks": [{ "name": "quick", "command": "bash", "args": ["scripts/check.sh"], "timeoutSec": 300 }],
@@ -28,7 +29,7 @@
  *
  * Scope of this version: only changes made through the write and edit tools mark a project as
  * changed (not bash), and the gate only runs in interactive (TUI) sessions, so subagents and
- * print-mode runs are not slowed down.
+ * print-mode runs are not slowed down. `"headless": true` runs it in every mode, e.g. for benchmarks.
  *
  * Command:
  *   /verify            run the checks now (changed projects, or the project containing cwd)
@@ -58,6 +59,8 @@ export interface GateConfig {
   enabled: boolean;
   maxFixRounds: number;
   outputTailLines: number;
+  /** Also run outside the terminal UI (print, JSON and RPC mode, subagents). */
+  headless: boolean;
   projects: Record<string, ProjectConfig>;
 }
 
@@ -74,7 +77,7 @@ export interface CheckResult {
 
 /** PI_VERIFY_GATE_CONFIG overrides the location (used by tests). */
 export const CONFIG_PATH = process.env.PI_VERIFY_GATE_CONFIG ?? resolve(agentDir(), "verify-gate.json");
-const EMPTY_CONFIG: GateConfig = { enabled: false, maxFixRounds: 2, outputTailLines: 60, projects: {} };
+const EMPTY_CONFIG: GateConfig = { enabled: false, maxFixRounds: 2, outputTailLines: 60, headless: false, projects: {} };
 const MAX_OUTPUT_CHARS = 6000;
 
 // ---------------------------------------------------------------------------
@@ -101,6 +104,7 @@ export function parseConfig(text: string): GateConfig {
     enabled: raw.enabled !== false,
     maxFixRounds: Number.isInteger(raw.maxFixRounds) && raw.maxFixRounds >= 0 ? raw.maxFixRounds : EMPTY_CONFIG.maxFixRounds,
     outputTailLines: Number.isInteger(raw.outputTailLines) && raw.outputTailLines > 0 ? raw.outputTailLines : EMPTY_CONFIG.outputTailLines,
+    headless: raw.headless === true,
     projects,
   };
 }
@@ -255,11 +259,11 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("agent_before_settle", async (event, ctx) => {
     if (dirty.size === 0 || !sessionEnabled) return undefined;
-    if (ctx.mode !== "tui") return undefined;
     if (event.outcome !== "completed") return undefined;
 
     const config = loadConfig((message) => ctx.ui.notify(message, "warning"));
     if (!config.enabled) return undefined;
+    if (ctx.mode !== "tui" && !config.headless) return undefined;
     const roots = [...dirty].filter((root) => config.projects[root]);
     if (roots.length === 0) {
       dirty.clear();

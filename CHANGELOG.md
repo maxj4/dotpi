@@ -4,6 +4,8 @@
 
 - `trim-tool-descriptions`: also shortens the `skill_manage` description of
   `pi-hermes-memory`, about 3,500 characters less per request.
+- `verify-gate`: new config option `"headless": true` runs the gate outside the
+  terminal UI too (print, JSON and RPC mode, subagents). Off by default.
 
 ## [0.4.0] - 2026-12-18
 

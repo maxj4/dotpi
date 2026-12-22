@@ -68,6 +68,13 @@ assert.equal(await settle({ ctx: { ...ctx, mode: "print" } }), undefined);
 assert.equal(await settle({ outcome: "error" }), undefined); assert.equal(execCount, 1);
 r = await settle(); assert.equal(r.entries[1].details.outcome, "passed");
 
+// "headless": true runs the gate in other modes too; anything but `true` does not
+assert.equal(c.headless, false);
+setChecks("pwd", { headless: "yes" }); await edited("src/a.ts");
+assert.equal(await settle({ ctx: { ...ctx, mode: "json", hasUI: false } }), undefined);
+setChecks("pwd", { headless: true });
+r = await settle({ ctx: { ...ctx, mode: "json", hasUI: false } }); assert.equal(r.entries[1].details.outcome, "passed");
+
 // fail: continue for maxFixRounds rounds, then give up; no endless loop
 setChecks("echo 'src/a.ts(3,1): error TS1'; exit 2");
 await handlers.before_agent_start({ messageType: "user" });
