@@ -16,5 +16,9 @@ node_modules/
 extensions/subagent/
 # benchmark installs and npm cache
 bench/.cache/
+# benchmark tasks can be based on private code; results contain it too
+bench/tasks
+bench/jobs
+__pycache__/
 # local planning notes (not published)
 docs/plans/

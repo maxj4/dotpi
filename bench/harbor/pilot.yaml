@@ -1,0 +1,22 @@
+# Same model and thinking level for every setup. Add setups or refs as needed.
+schema_version: 2
+jobs_dir: bench/jobs
+n_samples: 1
+n_concurrent_trials: 2
+datasets:
+  - path: bench/tasks
+agents:
+  - import_path: dotpi_agent:Dotpi
+    model_name: anthropic/claude-sonnet-5-5
+    kwargs: { profile: vanilla, reasoning_effort: medium }
+  - import_path: dotpi_agent:Dotpi
+    model_name: anthropic/claude-sonnet-5-5
+    kwargs: { profile: headless, reasoning_effort: medium }
+  # An older version of this setup:
+  # - import_path: dotpi_agent:Dotpi
+  #   model_name: anthropic/claude-sonnet-5-5
+  #   kwargs: { profile: headless, ref: v0.4.0, reasoning_effort: medium }
+  # Another harness:
+  # - name: opencode
+  #   model_name: anthropic/claude-sonnet-5-5
+  #   kwargs: { reasoning_effort: medium }

@@ -86,3 +86,64 @@ export function formatTable(rows: string[][]): string {
     .map((row) => row.map((cell, col) => (col === 0 ? cell.padEnd(widths[col]) : cell.padStart(widths[col]))).join("  "))
     .join("\n");
 }
+
+export interface Trial {
+  setup: string;
+  task: string;
+  solved: boolean;
+  /** The run ended with an error, e.g. a timeout; it can still be solved. */
+  error: boolean;
+  cost: number | null;
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  minutes: number;
+}
+
+/** Read one Harbor trial result.json. */
+export function trialFromResult(result: any): Trial {
+  const { agent } = result.config;
+  const { profile = "headless", ref } = agent.kwargs ?? {};
+  const isDotpi = result.agent_info.name === "dotpi";
+  const name = isDotpi ? `pi ${profile}${ref ? `@${ref}` : ""}` : result.agent_info.name;
+  const model = agent.model_name ? ` (${agent.model_name.split("/").pop()})` : "";
+  const usage = result.agent_result ?? {};
+  const run = result.agent_execution;
+  return {
+    setup: name + model,
+    task: result.task_name.split("/").pop(),
+    solved: result.verifier_result?.rewards?.reward === 1,
+    error: result.exception_info != null,
+    cost: usage.cost_usd ?? null,
+    inputTokens: usage.n_input_tokens ?? 0,
+    cachedTokens: usage.n_cache_tokens ?? 0,
+    outputTokens: usage.n_output_tokens ?? 0,
+    minutes: run?.started_at && run?.finished_at ? (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 60_000 : 0,
+  };
+}
+
+/** One row per setup. Failed trials count towards the cost of the solved ones. */
+export function summarizeTrials(trials: Trial[]) {
+  return [...new Set(trials.map((trial) => trial.setup))].map((setup) => {
+    const own = trials.filter((trial) => trial.setup === setup);
+    const sum = (pick: (trial: Trial) => number) => own.reduce((total, trial) => total + pick(trial), 0);
+    const solved = own.filter((trial) => trial.solved).length;
+    const unpriced = own.filter((trial) => trial.cost === null).length;
+    // A partly missing cost would make a setup look cheaper than it is.
+    const cost = unpriced ? null : sum((trial) => trial.cost ?? 0);
+    const input = sum((trial) => trial.inputTokens);
+    return {
+      setup,
+      trials: own.length,
+      solved,
+      errors: own.filter((trial) => trial.error).length,
+      unpriced,
+      costPerSolved: cost === null || solved === 0 ? null : cost / solved,
+      costPerTrial: cost === null ? null : cost / own.length,
+      inputTokens: input / own.length,
+      cachedShare: input ? sum((trial) => trial.cachedTokens) / input : 0,
+      outputTokens: sum((trial) => trial.outputTokens) / own.length,
+      minutes: sum((trial) => trial.minutes) / own.length,
+    };
+  });
+}

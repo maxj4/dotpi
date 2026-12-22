@@ -5,35 +5,33 @@
 // Anthropic endpoint, and measures the first request. No API key, no real model
 // calls, nothing in ~/.pi is read or written.
 
-import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { formatTable, measureRequest, type MessagesRequest, type Sizes } from "./lib.ts";
 import {
-  dropSections,
-  formatTable,
-  HEADLESS_DROPPED_SECTIONS,
-  HEADLESS_EXCLUDED_EXTENSIONS,
-  measureRequest,
-  type MessagesRequest,
-  type Sizes,
-} from "./lib.ts";
+  cache,
+  checkoutRef,
+  installThirdParty,
+  piDir,
+  type Profile,
+  readJson,
+  root,
+  thirdPartyPackages,
+  writeAgentDir,
+} from "./setup.ts";
 
 const usage =
   "usage: npm run bench:context -- [--ref <git-ref>]... [--model <id>] [--details] [--json] [--update]";
-const root = realpathSync(fileURLToPath(new URL("..", import.meta.url)));
-const cache = join(root, "bench", ".cache");
-const piDir = join(root, "node_modules", "@earendil-works", "pi-coding-agent");
 const PROMPT = "context-overhead-probe";
 const PI_TIMEOUT_MS = 90_000;
 const CONCURRENCY = 3;
 const CHARS_PER_TOKEN = 4; // rough, only for the "~tokens" column
 
-type Profile = "vanilla" | "package" | "headless" | "full";
 interface Variant {
   name: string;
   profile: Profile;
@@ -44,72 +42,6 @@ interface Variant {
 function fail(message: string): never {
   console.error(`bench:context: ${message}`);
   process.exit(1);
-}
-
-function readJson(path: string) {
-  return JSON.parse(readFileSync(path, "utf8"));
-}
-
-/** npm package names in a checkout's dotfiles/settings.json, e.g. "npm:pi-subagents" -> "pi-subagents". */
-function thirdPartyPackages(source: string): string[] {
-  const packages: string[] = readJson(join(source, "dotfiles", "settings.json")).packages ?? [];
-  return packages.map((spec) => spec.replace(/^npm:/, ""));
-}
-
-function installThirdParty(names: string[], update: boolean): void {
-  mkdirSync(cache, { recursive: true });
-  const manifest = join(cache, "package.json");
-  if (!existsSync(manifest)) writeFileSync(manifest, '{ "private": true }\n');
-  const wanted = update ? names : names.filter((name) => !existsSync(join(cache, "node_modules", name)));
-  if (wanted.length === 0) return;
-  console.error(`Installing ${wanted.join(", ")} into bench/.cache ...`);
-  // Peer dependencies are pi's own packages, which pi provides to extensions itself.
-  const flags = ["--ignore-scripts", "--legacy-peer-deps", "--no-audit", "--no-fund", "--loglevel=error"];
-  execFileSync("npm", ["install", ...flags, ...wanted.map((name) => `${name}@latest`)], {
-    cwd: cache,
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-}
-
-function checkoutRef(ref: string, dir: string): string {
-  mkdirSync(dir, { recursive: true });
-  const tar = `${dir}.tar`;
-  try {
-    execFileSync("git", ["archive", "--format=tar", "-o", tar, "--end-of-options", ref], { cwd: root, stdio: "pipe" });
-  } catch {
-    throw new Error(`cannot read git ref "${ref}" (for release tags, run: git fetch --tags)`);
-  }
-  execFileSync("tar", ["-xf", tar, "-C", dir]);
-  return dir;
-}
-
-/** Set up ~/.pi/agent for a variant the way a user would, but with packages from local paths. */
-function writeAgentDir(variant: Variant, agentDir: string, endpoint: string): void {
-  const { profile, source } = variant;
-  mkdirSync(agentDir, { recursive: true });
-  writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers: { anthropic: { baseUrl: endpoint } } }));
-  if (profile === "vanilla") return;
-
-  const settingsPath = join(agentDir, "settings.json");
-  if (profile === "package") {
-    writeFileSync(settingsPath, JSON.stringify({ packages: [source] }));
-    return;
-  }
-
-  execFileSync("bash", [join(source, "scripts", "install-dotfiles.sh")], {
-    env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  const own = profile === "headless" ? { source, extensions: HEADLESS_EXCLUDED_EXTENSIONS } : source;
-  const thirdParty = thirdPartyPackages(source).map((name) => join(cache, "node_modules", name));
-  writeFileSync(settingsPath, JSON.stringify({ ...readJson(settingsPath), packages: [own, ...thirdParty] }));
-
-  if (profile === "headless") {
-    const appendPath = join(agentDir, "APPEND_SYSTEM.md");
-    const { text, missing } = dropSections(readFileSync(appendPath, "utf8"), HEADLESS_DROPPED_SECTIONS);
-    if (missing.length) console.error(`${variant.name}: APPEND_SYSTEM.md has no section ${missing.join(", ")}`);
-    writeFileSync(appendPath, text);
-  }
 }
 
 /** Fake Anthropic endpoint: records request bodies and always answers "ok". */
@@ -169,7 +101,12 @@ async function measure(variant: Variant, model: string, dir: string): Promise<Si
   mkdirSync(work, { recursive: true });
   const endpoint = await startEndpoint();
   try {
-    writeAgentDir(variant, join(home, ".pi", "agent"), endpoint.url);
+    writeAgentDir(join(home, ".pi", "agent"), {
+      profile: variant.profile,
+      source: variant.source,
+      installed: { dotpi: variant.source, packages: join(cache, "node_modules") },
+      anthropicBaseUrl: endpoint.url,
+    });
     const args = [join(piDir, readJson(join(piDir, "package.json")).bin.pi)];
     args.push("--no-session", "--provider", "anthropic", "--model", model, "--print", PROMPT);
     const output = await new Promise<string>((resolve, reject) => {
