@@ -48,6 +48,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "bench:context": "node --experimental-strip-types bench/context.ts",
     "prepublishOnly": "npm run typecheck && npm test",
     "release": "node --experimental-strip-types scripts/release.ts",
     "test": "node --test --test-concurrency=1 --experimental-strip-types tests/*.test.ts && node extensions/dangerous-command-guard/test.mjs"

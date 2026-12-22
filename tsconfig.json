@@ -12,6 +12,7 @@
     ]
   },
   "include": [
+    "bench/**/*.ts",
     "extensions/**/*.ts",
     "tests/**/*.ts",
     "scripts/**/*.ts"

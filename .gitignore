@@ -14,5 +14,7 @@ node_modules/
 *.tsbuildinfo
 # pi-subagents state (personal workspace paths)
 extensions/subagent/
+# benchmark installs and npm cache
+bench/.cache/
 # local planning notes (not published)
 docs/plans/
