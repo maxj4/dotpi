@@ -90,9 +90,10 @@ or subagent forever. Adds a prompt guideline so the model knows about it.
 After the agent changed files (via `write`/`edit`) in a configured project, runs
 that project's checks before the agent may finish. Passing checks add a short
 note; failing checks give the agent up to `maxFixRounds` turns to fix them.
-Interactive sessions only. Inert until `~/.pi/agent/verify-gate.json` lists
-projects (see [configuration.md](configuration.md); the agent can add a
-project for you). Commands: `/verify`, `/verify status`, `/verify on|off`.
+Interactive sessions only, unless the config sets `"headless": true` (then also
+print, JSON and RPC mode and subagents). Inert until
+`~/.pi/agent/verify-gate.json` lists projects (see
+[configuration.md](configuration.md); the agent can add a project for you). Commands: `/verify`, `/verify status`, `/verify on|off`.
 
 ### handoff
 
@@ -133,6 +134,8 @@ the dialog is open (no effect unless another extension listens for them).
 ### trim-tool-descriptions
 
 Only useful with [`pi-hermes-memory`](https://www.npmjs.com/package/pi-hermes-memory):
-its three memory tools repeat the same ~2 KB description; this shortens two of
-them in the provider request (~1k input tokens saved per request). Does nothing
-without that package. Exclude it if you don't use it.
+its three memory tools repeat the same ~2 KB description, and the long
+`skill_manage` description mostly repeats its own parameters and guidelines.
+This shortens two of the memory tools and `skill_manage` in the provider request,
+about 6,600 characters less per request. Does nothing without that package.
+Exclude it if you don't use it.

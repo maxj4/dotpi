@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `trim-tool-descriptions`: also shortens the `skill_manage` description of
+  `pi-hermes-memory`, about 3,500 characters less per request.
+
 ## [0.4.0] - 2026-12-18
 
 - `dangerous-command-guard`, `git-safety`: confirmation dialogs show the part of the
