@@ -18,8 +18,8 @@ Use this skill when the user asks for a review, a second opinion, or a review lo
    - **CRITICAL**: security, data loss, broken production behavior, or release blockers.
    - **WARNING**: correctness, reliability, performance, or maintainability risks.
    - **NOTE**: non-blocking improvements or observations.
-7. Ask the user which findings, if any, to fix, with the `questionnaire` tool (one tab per finding, recommended action first). Present the full findings list in chat first. Never edit solely because a reviewer suggested it.
-8. Apply only explicitly approved fixes, one finding at a time, with a pause for confirmation after each; rerun targeted validation and review the resulting diff.
+7. Present the full findings list in chat, then ask once with the `questionnaire` tool whether to fix all findings, only some, or one at a time (recommended action first; add a tab for a finding that needs its own decision). Never edit solely because a reviewer suggested it.
+8. Apply only explicitly approved fixes; pause for confirmation after each one only if the user chose one at a time. Rerun targeted validation and review the resulting diff.
 9. Stop when the user is satisfied, the review is clean, or the same issue cycles twice. Report the cycle rather than looping forever.
 
 ## Reviewer contract

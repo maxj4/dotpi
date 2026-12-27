@@ -14,7 +14,7 @@
  * Usage:
  *   /handoff now implement this for teams as well
  *   /handoff execute phase one of the plan
- *   /handoff implement the agreed plan · suggested: sonnet-5.5, medium
+ *   /handoff implement the agreed plan · suggested: sonnet-5.6, medium
  *
  * The generated prompt appears as a draft in the editor for review/editing.
  *
@@ -36,7 +36,7 @@
  *     "hintTokens": 100000,
  *     "warnTokens": 200000,
  *     "models": [
- *       { "alias": "opus-5.5", "id": "claude-opus-5-5", "thinking": "high", "use": "planning, reviews" }
+ *       { "alias": "opus-5.6", "id": "claude-opus-5-6", "thinking": "high", "use": "planning, reviews" }
  *     ]
  *   }
  *
@@ -72,8 +72,8 @@ export const DEFAULT_CONFIG: HandoffConfig = {
 	hintTokens: 100_000,
 	warnTokens: 200_000,
 	models: [
-		{ alias: "opus-5.5", id: "claude-opus-5-5", thinking: "high", use: "planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews" },
-		{ alias: "sonnet-5.5", id: "claude-sonnet-5-5", thinking: "medium", use: "implementing an approved plan/batch, UI/copy, refactors, docs, routine fixes" },
+		{ alias: "opus-5.6", id: "claude-opus-5-6", thinking: "high", use: "planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews" },
+		{ alias: "sonnet-5.6", id: "claude-sonnet-5-6", thinking: "medium", use: "implementing an approved plan/batch, UI/copy, refactors, docs, routine fixes" },
 		{ alias: "haiku-5.5", id: "claude-haiku-5-5", thinking: "low", use: "mechanical work: test runs, lint fixes, git chores, doc tweaks" },
 	],
 };
@@ -161,7 +161,7 @@ function parseSuggestion(model: string, thinking: string, reason?: string): Sugg
 	return { id: entry.id, thinking: t, reason: reason?.trim() || undefined };
 }
 
-/** Splits "goal · suggested: sonnet-5.5, medium" into goal and suggestion. */
+/** Splits "goal · suggested: sonnet-5.6, medium" into goal and suggestion. */
 function splitArgs(args: string): { goal: string; suggestion?: Suggestion } {
 	const match = /\s*[·|-]?\s*suggested:\s*([\w./-]+)\s*,\s*(\w+)\s*$/i.exec(args);
 	if (!match) return { goal: args.trim() };

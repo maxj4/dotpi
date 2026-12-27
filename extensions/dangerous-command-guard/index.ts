@@ -48,6 +48,9 @@
  *     - dropped       : kill/pkill/killall (local, recoverable, destroys no
  *                       data), `env | grep` with no egress, `--force-with-lease`
  *                       onto a non-protected ref
+ *     - rewrite       : `pkill -f x; ...` and `kill $(pgrep -f x)` whose pattern
+ *                       also matches the shell running the command. Blocked without
+ *                       a popup, with a version that works
  *
  * Fail-safe direction is unchanged: anything the analyzer cannot prove safe is
  * never silently allowed. Opaque delete targets are blocked without a popup and
@@ -79,7 +82,8 @@
  *    anything inside it) then runs silently. Pre-existing paths, `.git`/`.ssh`-style components
  *    and dynamic targets are never marked. In-memory only (lost on reload).
  *  - Full env dumps and `printenv <SECRET_NAME>` prompt (policy: never print
- *    secret values), see the `secret-print` rule in analysis.ts.
+ *    secret values), see the `secret-print` rule in analysis.ts. pi's own
+ *    variables (`env | grep '^PI_'`) don't.
  *  - No Herdr events.
  *  - git-safety-analysis.ts is used by ../git-safety.ts, not by this guard; its cases live in test.mjs.
  */
@@ -117,7 +121,7 @@ interface GuardState {
   created: Set<string>;
 }
 
-function rulesByTier(tier: "prompt" | "contained"): string[] {
+function rulesByTier(tier: "prompt" | "contained" | "rewrite"): string[] {
   return Object.entries(RULE_LABELS).flatMap(([id, m]) => (m.tier === tier ? [`  • ${m.label}  [${id}]`] : []));
 }
 
@@ -131,6 +135,9 @@ function statusReport(state: GuardState, cwd: string): string {
     "",
     "Prompts only when the target escapes the workspace:",
     ...rulesByTier("contained"),
+    "",
+    "Never prompts, blocks and shows the agent a version that works:",
+    ...rulesByTier("rewrite"),
     "",
     `Containment roots: ${roots.join(", ")}`,
     ...(state.extraRoots.length ? [] : ["  (add more with PI_GUARD_ROOTS=/path:/other)"]),
@@ -308,7 +315,7 @@ export default function (pi: ExtensionAPI) {
       audit("rewrite-required", false);
       return {
         block: true,
-        reason: `Safety guard requires a provably scoped command (${finding.detail}). Retry with an explicit literal path or a directly assigned mktemp/literal variable; no user approval is needed for a proven temp target.`,
+        reason: finding.ruleId === "self-kill" ? `Not run: ${finding.detail}` : `Safety guard requires a provably scoped command (${finding.detail}). Retry with an explicit literal path or a directly assigned mktemp/literal variable; no user approval is needed for a proven temp target.`,
       };
     }
 

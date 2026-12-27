@@ -25,7 +25,7 @@ For reviewing a single diff use the code-review skill. For dependency advisories
 
 - Verify before reporting: reproduce against a local build or with a safe probe, and record how it was verified. Mark anything not verified as "static review only".
 - Rate by real-world criticality for this product: who can exploit it, with what effort, how many customers are affected, what the damage is. Do not inflate theoretical issues.
-- Report only; fix nothing during the audit. After the report, handle approved fixes one finding at a time with a pause for confirmation after each.
+- Report only; fix nothing during the audit. After the report, ask once whether to fix all approved findings or one at a time, and follow that answer.
 - Never print secret values; report only whether they are set or exposed.
 
 ## Report
