@@ -15,9 +15,12 @@
 - Don’t impose checkpoints on small, self-contained tasks.
 - For multi-batch work, write the plan to a markdown file before starting the first batch: in the plan folder named by the project instructions, otherwise `docs/plans/`. Include the goal, the batches with their substeps, key decisions, and open questions.
 - In the plan, mark each batch with the recommended model: Opus (planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews) or Sonnet (implementing an approved batch, UI/copy, refactors, docs, routine fixes).
+- Track plans in git if the repo is private (check with `gh repo view --json visibility`); if it is public or the visibility is unknown, keep them local and uncommitted. Project instructions win, for example if they say that plans stay out of git. If a private repo ignores its plan folder, ask before changing `.gitignore`.
+- Tracked plans contain no secrets or personal data. Each one starts with a short "Working rules" block, because cloud sessions don’t know these rules: one batch at a time, then stop; update the plan and mark the batch as done; in cloud sessions, commit and push code and plan together to the work branch (state its name) without asking, never to `main`; pull requests only when asked.
 - At the end of each batch, before the checkpoint summary, update the plan file: mark completed batches/steps and record changed decisions and new open questions. The plan file must be enough to continue in a fresh session.
-- End each checkpoint summary with the exact lines for continuing in a fresh session (`/new`, then `/next-batch <plan path>`) and the recommended model for that batch.
 - When all batches are done, move the plan to the project’s finished-plans folder (default `docs/plans/done/`).
+- With the plan updated, ask once whether to commit and push the batch to the work branch; a tracked plan goes into the same commit as the code.
+- End each checkpoint summary with the exact lines for continuing in a fresh session (`/new`, then `/next-batch <plan path>`) and the recommended model for that batch.
 
 ## Clarification
 - Never invent facts or silently guess the user's requirements, intended behavior, preferences, or scope.
