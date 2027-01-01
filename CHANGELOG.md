@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
 - `compaction-check` (new): warns when the current model has no context limit in
   `compaction.modelOverrides` and pi would summarise long sessions only close to 1M
   tokens, which happens silently after switching to a new model version.
