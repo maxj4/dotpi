@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- `dotfiles/APPEND_SYSTEM.md`: multi-batch plans are tracked in git in private repos and
+  stay local in public ones. A tracked plan starts with a "Working rules" block, so a
+  Claude Code cloud session can continue it; the checkpoint asks once whether to commit
+  and push code and plan together.
+- `/next-batch`: pulls first if the plan is tracked in git, because another session may
+  have finished a batch.
+
 ## [0.5.0] - 2027-01-01
 
 - `compaction-check` (new): warns when the current model has no context limit in
