@@ -60,6 +60,8 @@ export interface AnalyzeOptions {
   createdPaths?: string[];
   /** Out-param: analyze() appends the paths `mkdir`/`touch` segments would create (absent right now). */
   collectCreated?: string[];
+  /** Internal: the whole command as pi runs it, for payloads analyzed recursively. */
+  commandLine?: string;
 }
 
 export const RULE_LABELS = {
@@ -79,7 +81,8 @@ export const RULE_LABELS = {
   "git-discard": { label: "Git discards uncommitted work (reset --hard / clean -fd)", tier: "prompt" },
   "system-write": { label: "Write into a system directory", tier: "prompt" },
   "find-delete": { label: "Bulk delete via find", tier: "contained" },
-} satisfies Record<string, { label: string; tier: "prompt" | "contained" }>;
+  "self-kill": { label: "pkill -f / pgrep -f that also matches its own shell", tier: "rewrite" },
+} satisfies Record<string, { label: string; tier: "prompt" | "contained" | "rewrite" }>;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -163,6 +166,25 @@ const NULL_SINKS = /^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/;
 
 /** Environment variable names that likely hold secrets. */
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|AUTH|CREDENTIAL|PRIVATE|DSN|DATABASE_URL|COOKIE|SESSION)/i;
+
+/** pi's own variables (PI_MODEL, PI_SESSION_FILE, ...): pi's system prompt tells the model to look at them. */
+function isPiVariable(name: string): boolean {
+  return /^PI_/.test(name) && !/(KEY|TOKEN|SECRET|PASS|AUTH|CREDENTIAL)/i.test(name);
+}
+
+/** `grep '^PI_'` and the like. Must be anchored: a bare `PI_` also matches `API_KEY`. */
+const PI_VARIABLES_PATTERN = /^\^PI_\w*(\([\w|]+\))?\w*=?$/;
+
+/** `grep` arguments that let nothing but pi's own variables through. */
+function keepsOnlyPiVariables(grepArgs: string[]): boolean {
+  const patterns = grepArgs.filter((a) => !a.startsWith("-"));
+  return (
+    patterns.length === 1 &&
+    PI_VARIABLES_PATTERN.test(patterns[0]) &&
+    grepArgs.every((a) => !a.startsWith("-") || /^-[Ehn]+$/.test(a)) &&
+    Object.keys(process.env).every((name) => !name.startsWith("PI_") || isPiVariable(name))
+  );
+}
 
 function commandArgs(seg: Segment | undefined): string[] {
   return seg ? effectiveArgv(seg).argv.slice(1).map((t) => t.value) : [];
@@ -461,6 +483,15 @@ interface SegmentContext {
   viaXargs: boolean;
   /** Analyze a payload that this segment will execute (sh -c, eval, heredoc). */
   recurse: (payload: string) => Finding[];
+  /** The whole command as pi runs it. */
+  commandLine: string;
+  /** Inside a payload or `$(...)`. */
+  nested: boolean;
+  /**
+   * Last command of the whole command line, which bash replaces itself with instead of starting a child process.
+   * It doesn't do that inside a subshell or payload, with a redirect, or behind a prefix (`!`, `timeout 5`).
+   */
+  replacesShell: boolean;
 }
 
 /**
@@ -483,6 +514,12 @@ function upstreamCommand(c: SegmentContext): string {
 function downstreamCommand(c: SegmentContext): string {
   const next = c.segments[c.idx + 1];
   return next?.connector === "|" ? commandOf(next) : "";
+}
+
+/** Whether any later stage of this pipeline can send data off the machine. */
+function pipesToNetwork(c: SegmentContext): boolean {
+  for (let i = c.idx + 1; c.segments[i]?.connector === "|"; i++) if (NETWORK_SINKS.has(commandOf(c.segments[i]))) return true;
+  return false;
 }
 
 // ---- individual rules ------------------------------------------------------
@@ -672,10 +709,11 @@ const ruleEnvExfil: SegmentRule = (c) => {
   // filter that keeps only names/counts.
   const silenced = c.seg.redirects.some((r) => /^1?>{1,2}$/.test(r.op) && r.target === "/dev/null");
   const namesOnly = /^(wc|cut)$/.test(sink) || (sink === "grep" && /\s-(c|q)\b/.test(" " + commandArgs(c.segments[c.idx + 1]).join(" ")));
-  if (silenced || namesOnly) return findings;
+  const piOnly = sink === "grep" && keepsOnlyPiVariables(commandArgs(c.segments[c.idx + 1])) && !pipesToNetwork(c);
+  if (silenced || namesOnly || piOnly) return findings;
   const operands = c.argValues.filter((a) => !a.startsWith("-"));
   let dump = false;
-  if (c.cmd === "printenv") dump = operands.length === 0 || operands.some((n) => SECRET_NAME.test(n));
+  if (c.cmd === "printenv") dump = operands.length === 0 || operands.some((n) => SECRET_NAME.test(n) && !isPiVariable(n));
   else if (c.cmd === "env") dump = operands.length === 0;
   else if (c.cmd === "export" || c.cmd === "declare") dump = operands.length === 0 && c.argValues.every((a) => /^-[px]+$/.test(a));
   else if (c.cmd === "set") dump = c.argValues.length === 0;
@@ -732,6 +770,70 @@ const ruleDestructiveSql: SegmentRule = (c) => {
     : [];
 };
 
+/** pkill/pgrep options whose value is the next argument. */
+const PROCESS_VALUE_FLAGS = new Set(["-d", "-F", "-G", "-g", "-O", "-P", "-r", "-s", "-t", "-U", "-u", "--signal"]);
+
+/** `pkill -f` / `pgrep -f` pattern and matching flags, or null when there is none to judge statically. */
+function fullMatchPattern(args: Token[]): { pattern: string; exact: boolean; ignoreCase: boolean } | null {
+  let flags = "";
+  const patterns: Token[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const v = args[i].value;
+    if (PROCESS_VALUE_FLAGS.has(v)) i += 1;
+    else if (v === "--full") flags += "f";
+    else if (v === "--exact") flags += "x";
+    else if (v === "--ignore-case") flags += "i";
+    else if (v === "--ignore-ancestors") flags += "A";
+    else if (!v.startsWith("-")) patterns.push(args[i]);
+    else if (/^-[A-Za-z]+$/.test(v) && !/^-[A-Z]{2,}$/.test(v)) flags += v.slice(1); // not -TERM, -KILL, -9
+  }
+  // -A leaves out the shell itself, -v turns the match around
+  if (!flags.includes("f") || /[Av]/.test(flags) || patterns.length !== 1 || patterns[0].expanded) return null;
+  return { pattern: patterns[0].value, exact: flags.includes("x"), ignoreCase: flags.includes("i") };
+}
+
+/** `kill $(pgrep ...)`, `for p in $(pgrep ...); do kill $p`, `pgrep ... | xargs kill`; not when it skips itself (`$$`). */
+function feedsKill(c: SegmentContext): boolean {
+  if (downstreamCommand(c) === "kill") return true;
+  return c.nested && /\bkill\b/.test(c.commandLine) && !c.commandLine.includes("$$");
+}
+
+/**
+ * pi runs a command as `bash -c "<command>"`, so a `pkill -f` pattern written in the command matches that shell
+ * too: it dies, and the rest never runs (exit 143, often without any output). A plain `pkill -f` at the very end is
+ * harmless, because bash has replaced itself with it by then. `kill $(pgrep -f ...)` always hits the shell.
+ * Not covered: a pattern in a variable (`V=vite; pkill -f "$V"`).
+ */
+const ruleSelfKill: SegmentRule = (c) => {
+  if (c.cmd !== "pkill" && !(c.cmd === "pgrep" && feedsKill(c))) return null;
+  const match = fullMatchPattern(c.args);
+  if (!match || (c.cmd === "pkill" && c.replacesShell)) return [];
+
+  const { pattern, exact, ignoreCase } = match;
+  const hitsShell = (text: string, commandLine: string) => {
+    const shell = `bash -c ${commandLine}`;
+    try {
+      return new RegExp(exact ? `^(?:${text})$` : text, ignoreCase ? "i" : "").test(shell);
+    } catch {
+      return shell.includes(text);
+    }
+  };
+  if (!hitsShell(pattern, c.commandLine)) return [];
+
+  // `[n]ext-server` matches the same processes, but not its own text. That only helps while the plain text
+  // isn't somewhere else in the command too, for example to start the server again.
+  const bracketed = pattern.replace(/(^|\|)(\W*)(\w)/g, "$1$2[$3]");
+  const helps = /^[\w ./:=|@,-]+$/.test(pattern) && !hitsShell(bracketed, c.commandLine.replace(pattern, () => bracketed));
+  return [
+    findingFor(
+      "self-kill",
+      "rewrite",
+      `\`${c.cmd} -f\` with "${pattern}" also matches the shell that runs this command and would kill it. ` +
+        (helps ? `Use the pattern '${bracketed}'.` : `Run \`pkill -f '${pattern}'\` as a command of its own first.`),
+    ),
+  ];
+};
+
 /** Last resort: a heredoc handed to an interpreter still executes. */
 const ruleHeredocPayload: SegmentRule = (c) => {
   if (!c.seg.heredocs.length || (!SHELLS.has(c.cmd) && !DB_CLIENTS.has(c.cmd))) return null;
@@ -757,6 +859,7 @@ const SEGMENT_RULES: SegmentRule[] = [
   ruleSecretRead,
   ruleFindDelete,
   ruleDestructiveSql,
+  ruleSelfKill,
   ruleHeredocPayload,
 ];
 
@@ -835,9 +938,11 @@ function trackAssignments(assignments: [string, Token][], state: ContainmentStat
   }
 }
 
-export function analyze(command: string, opts: AnalyzeOptions, depth = 0): Finding[] {
+export function analyze(command: string, options: AnalyzeOptions, depth = 0): Finding[] {
   if (depth > 4) return [findingFor("sudo", "prompt", "command nesting too deep to analyze")];
 
+  const commandLine = options.commandLine ?? command;
+  const opts: AnalyzeOptions = { ...options, commandLine };
   const segments = lex(command);
   const state: ContainmentState = { roots: containmentRoots(opts), cwd: resolve(opts.cwd), vars: new Map(), created: [...(opts.createdPaths ?? [])] };
   const findings: Finding[] = [];
@@ -875,6 +980,10 @@ export function analyze(command: string, opts: AnalyzeOptions, depth = 0): Findi
       state,
       viaXargs,
       recurse: (payload: string) => analyze(payload, opts, depth + 1),
+      commandLine,
+      nested: depth > 0,
+      replacesShell:
+        depth === 0 && seg.depth === 0 && idx === segments.length - 1 && !seg.redirects.length && argv.length === seg.tokens.length,
     };
 
     if (opts.collectCreated) collectCreations(c, opts.collectCreated);

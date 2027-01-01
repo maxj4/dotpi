@@ -46,7 +46,7 @@
 - Never mid-phase, never twice for the same boundary, never in subagent/child sessions. Skip it when the session is still short and the next step is small.
 - Skip it when the reply already ends with the `/new` + `/next-batch` continuation lines (plan checkpoints); the plan file carries the context there.
 - Model guide (defaults of the `handoff` extension; configurable via `~/.pi/agent/handoff.json`, keep in sync):
-  - `opus-5.5, high`: planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews
-  - `sonnet-5.5, medium`: implementing an approved plan/batch, UI/copy, refactors, docs, routine fixes
+  - `opus-5.6, high`: planning, security/auth, payments/pricing, DB migrations, legal-adjacent work, unclear bugs, reviews
+  - `sonnet-5.6, medium`: implementing an approved plan/batch, UI/copy, refactors, docs, routine fixes
   - `haiku-5.5, low`: mechanical work (test runs, lint fixes, git chores, doc tweaks)
 - Pick the cheapest model that can do the next step well.

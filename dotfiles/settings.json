@@ -1,15 +1,15 @@
 {
   "defaultProvider": "anthropic",
-  "defaultModel": "claude-sonnet-5-5",
+  "defaultModel": "claude-sonnet-5-6",
   "defaultThinkingLevel": "medium",
   "modelThinkingLevels": {
-    "anthropic/claude-opus-5-5": "medium",
-    "anthropic/claude-sonnet-5-5": "medium",
+    "anthropic/claude-opus-5-6": "high",
+    "anthropic/claude-sonnet-5-6": "medium",
     "anthropic/claude-haiku-5-5": "low"
   },
   "enabledModels": [
-    "anthropic/claude-opus-5-5",
-    "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-opus-5-6",
+    "anthropic/claude-sonnet-5-6",
     "anthropic/claude-haiku-5-5"
   ],
   "theme": "catppuccin-mocha",
@@ -24,10 +24,10 @@
     "keepRecentTokens": 25000,
     "reserveTokens": 16384,
     "modelOverrides": {
-      "anthropic/claude-opus-5-5": {
-        "reserveTokens": 800000
+      "anthropic/claude-opus-5-6": {
+        "reserveTokens": 600000
       },
-      "anthropic/claude-sonnet-5-5": {
+      "anthropic/claude-sonnet-5-6": {
         "reserveTokens": 800000
       },
       "anthropic/claude-haiku-5-5": {
@@ -47,7 +47,7 @@
         }
       },
       "reviewer": {
-        "model": "anthropic/claude-sonnet-5-5",
+        "model": "anthropic/claude-sonnet-5-6",
         "thinking": "high",
         "toolBudget": {
           "soft": 30,

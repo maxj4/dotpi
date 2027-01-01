@@ -286,6 +286,15 @@ const POSIX_CLASSES: Record<string, string> = {
  * "]"], or null when unterminated. Unknown classes match any character (conservative).
  */
 function bracketClass(glob: string, start: number): [string, number] | null {
+  // JavaScript rejects a reversed range (`[z-a]`), a shell just never matches it: any character, to be safe.
+  const compiled = (cls: string) => {
+    try {
+      new RegExp(cls);
+      return cls;
+    } catch {
+      return "[^/]";
+    }
+  };
   let i = start + 1;
   const negate = glob[i] === "!" || glob[i] === "^";
   if (negate) i += 1;
@@ -293,7 +302,7 @@ function bracketClass(glob: string, start: number): [string, number] | null {
   for (let first = true; i < glob.length; i += 1, first = false) {
     const c = glob[i];
     // negated: a lookahead keeps `/` out; putting `/` in the class would form a range with a leading `-` (`[^/-+]` throws)
-    if (c === "]" && !first) return [negate ? `(?:(?!/)[^${body}])` : `[${body}]`, i];
+    if (c === "]" && !first) return [compiled(negate ? `(?:(?!/)[^${body}])` : `[${body}]`), i];
     if (c === "[" && glob[i + 1] === ":") {
       const end = glob.indexOf(":]", i + 2);
       if (end !== -1) {

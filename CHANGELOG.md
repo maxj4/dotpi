@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- `compaction-check` (new): warns when the current model has no context limit in
+  `compaction.modelOverrides` and pi would summarise long sessions only close to 1M
+  tokens, which happens silently after switching to a new model version.
+- `bash-watchdog`: tool calls in a message that contains a bash call run one after the
+  other, in the order written, instead of all at once. Messages without bash stay
+  parallel; a bash tool from another extension is left alone.
+- `dangerous-command-guard`: blocks `pkill -f` / `kill $(pgrep -f ...)` calls that would
+  also kill the shell running them and shows the agent a version that works; looking at
+  pi's own variables (`env | grep '^PI_'`) no longer asks.
+- `protected-paths`: a command containing a reversed character range (`[z-a]`, often by
+  accident in inline scripts) no longer fails with "Invalid regular expression".
+- `code-review`, `security-audit`: ask once per list whether to fix all findings or one
+  at a time, instead of always pausing after each fix.
+- `handoff` and `dotfiles/`: Opus 5.6 and Sonnet 5.6 instead of 5.5; Opus summarises
+  from 400k tokens and defaults to high thinking.
+
 ## [0.4.0] - 2026-12-18
 
 - `dangerous-command-guard`, `git-safety`: confirmation dialogs show the part of the

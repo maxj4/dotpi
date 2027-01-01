@@ -23,7 +23,8 @@ Token savers: `handoff` (fresh, focused sessions instead of ever-growing ones),
 | Extension | `dangerous-command-guard` | Asks before destructive bash (`rm -rf` outside temp dirs, `sudo`, force-push, `curl \| sh`, printing secrets, ...); parses commands instead of regex-matching text |
 | Extension | `git-safety` | Asks before branch switches, history rewrites, pushes and `gh pr merge` (skips the push/new-branch dialog when your prompt asks for it); never pushes to `main`/`master` |
 | Extension | `protected-paths` | Keeps `.env` contents and other secret files out of the conversation (`env_keys` tool lists names only) |
-| Extension | `bash-watchdog` | Default timeout for bash calls without one |
+| Extension | `bash-watchdog` | Default timeout for bash calls without one; calls in a message with bash run in order instead of all at once |
+| Extension | `compaction-check` | Warns when the current model has no context limit of its own, so a new model version doesn't silently grow sessions to ~1M tokens |
 | Extension | `verify-gate` | Runs a project's checks after the agent edited files, before it may finish |
 | Extension | `handoff` | `/handoff <goal>`: new focused session with a generated prompt and a suggested model; extends pi's example |
 | Extension | `path-instructions` | Applies `.github/instructions/*.instructions.md` (`applyTo` globs) when a matching file is touched |

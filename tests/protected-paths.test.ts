@@ -60,6 +60,11 @@ for (const c of ["{ echo a; echo b; } > out", "f() { cat x; }", "git show HEAD@{
 for (const c of ['cat "".env*', "cat '.e'nv*", 'cat ""{.env,x}', "cat ''.env.l*"]) assert.ok(bashSecretRefs(c, W, H).length > 0, `secret ref expected: ${c}`);
 for (const c of ["find . -name '.env*'", "grep -r --exclude='.env*' x .", "echo x'{.env,y}'", 'ls "src/"*.ts'])
   assert.deepEqual(bashSecretRefs(c, W, H), [], `no secret ref expected: ${c}`);
+// a reversed range is no valid JavaScript class: read as any character instead of throwing (a script passed to
+// `node -e` had one by accident: `[]).test("next-server") ... x[0]` contains t-s)
+for (const c of ["cat notes/[z-a]*.txt", "cat notes/[!z-a].txt", `node -e 'const a = x ?? []; if ("next-server" in b[0]) y()'`])
+  assert.deepEqual(bashSecretRefs(c, W, H), [], `no secret ref expected: ${c}`);
+for (const c of ["cat ~/.pi/agent/[z-a]uth.json", "cat ~/.pi/agent/[!z-a]*.json"]) assert.ok(bashSecretRefs(c, W, H).length > 0, `secret ref expected: ${c}`);
 // more than 1024 brace alternatives: counted, and fast (the old expander overflowed the stack at 18 groups)
 const t0 = Date.now();
 assert.match(bashSecretRefs(`echo ${"{a,b}".repeat(11)}`, W, H)[0], /too many brace alternatives/);

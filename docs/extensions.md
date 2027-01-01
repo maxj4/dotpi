@@ -26,7 +26,8 @@ heredocs fed to a shell are analyzed recursively.
   credentials passed as arguments to common readers (`cat`, `less`, `head`,
   `tail`, `cp`, `xxd`, ...) or network tools (`curl`, `scp`, `nc`, ...; other
   commands such as `grep`, `awk`, `base64` and `< file` redirects are not
-  checked), printing env values (`env`, `printenv SECRET`),
+  checked), printing env values (`env`, `printenv SECRET`; not pi's own
+  variables, `env | grep '^PI_'`),
   destructive SQL, shutdown/reboot, `git reset --hard` / `git clean -f`, writes
   into system directories.
 - Recursive/forced deletes (`rm -rf`, `find -delete`) and `chmod 777` are silent
@@ -40,6 +41,10 @@ heredocs fed to a shell are analyzed recursively.
   `$VAR`, `xargs rm -rf`) are blocked without a prompt; the agent is
   told to retry with literal paths.
 - Without a UI (print mode, subagents) a command that would ask is blocked.
+- `pkill -f x; ...` and `kill $(pgrep -f x)` are blocked without a prompt when the
+  pattern also matches the shell running the command (`bash -c "pkill -f x; ..."`),
+  because it would die before the rest runs; the agent gets a version that works.
+  A pattern in a variable is not checked.
 - Commands: `/guard-status`, `/guard-toggle`, `/guard-explain <cmd>` (dry run),
   `/guard-forget` (clear "don't ask again" approvals), `/safety-history`.
 - Tests: `node extensions/dangerous-command-guard/test.mjs` (run by `npm test`).
@@ -83,6 +88,14 @@ Gives every bash call without an explicit `timeout` a default one (30 s plus any
 `sleep N` / `timeout N` in the command), so a hung command can't block a session
 or subagent forever. Adds a prompt guideline so the model knows about it.
 
+It also makes bash run in order. pi runs all tool calls of one message at the same
+time, so a `read` can miss a file that a bash call in the same message is about to
+write, or a check can run against a server that another call is restarting. With
+this extension, a message that contains a bash call runs its calls one after the
+other, in the order written (bash calls inside a codemode script too). Messages
+without bash stay parallel. It wraps pi's own bash tool with your shell settings; a
+bash tool from another extension and agents without bash are left alone.
+
 ## Workflow
 
 ### verify-gate
@@ -101,6 +114,13 @@ conversation (instead of lossy compaction) and preselects a model and thinking
 level for the next step. A footer hint suggests `/handoff` once the context
 grows large. The model guide defaults to Anthropic Opus/Sonnet/Haiku and is
 configurable in `~/.pi/agent/handoff.json`.
+
+### compaction-check
+
+Context limits (`compaction.modelOverrides` in `settings.json`) are keyed by exact
+model id. After switching to a new model version, pi falls back to its default and
+summarises a session with a 1M-token model only at about 984k tokens. This shows a
+warning, once per model, when the current model would start later than 500k tokens.
 
 ### path-instructions
 
